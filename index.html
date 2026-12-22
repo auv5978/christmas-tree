@@ -206,8 +206,18 @@
     overflow-y: auto; overflow-x: hidden;
     scrollbar-width: none;
     padding: 14px 8px 10px 0;
+    background: #10131c;
   }
   .code-wrap::-webkit-scrollbar { display: none; }
+  /* while the program executes, the code list moves by transform instead of
+     native scrolling: compositor-driven, so lines never smear or overlap
+     into ghost text in in-app webviews (LINE etc.) */
+  .code-wrap.locked { overflow: hidden; }
+  #codeLines {
+    position: relative;
+    will-change: transform;
+    transition: transform .38s ease;
+  }
   .cl {
     display: none;
     align-items: baseline;
@@ -215,6 +225,7 @@
     line-height: 1.62;
     white-space: pre;
     color: #d6deeb;
+    background: #10131c;   /* solid, so repaints fully clear the old glyphs */
     border-radius: 3px;
   }
   .cl.on { display: flex; }
@@ -309,6 +320,35 @@
   .controls button[aria-pressed="true"] .state {
     background: #ffd968; box-shadow: 0 0 8px rgba(255,217,104,.9);
   }
+  /* shown only while the browser is still holding the music back
+     (autoplay blocked, e.g. LINE's in-app browser): a pulsing pill that
+     floats above the footer without covering the tree or the controls.
+     pointer-events none, so a tap anywhere — including on the pill —
+     reaches the page and starts the music. */
+  .music-pill {
+    position: absolute; left: 50%; z-index: 20;
+    bottom: calc(108px + env(safe-area-inset-bottom, 0px));
+    transform: translate(-50%, 8px);
+    padding: 10px 18px;
+    border-radius: 999px;
+    border: 1px solid rgba(255,217,104,.75);
+    background: rgba(8,26,16,.88);
+    color: #fff3cf;
+    font-size: 15px; font-weight: 700; white-space: nowrap;
+    box-shadow: 0 4px 18px rgba(0,0,0,.55), 0 0 0 0 rgba(255,217,104,.45);
+    pointer-events: none;
+    opacity: 0; visibility: hidden;
+    transition: opacity .35s ease, transform .35s ease, visibility .35s;
+  }
+  .music-pill.show {
+    opacity: 1; visibility: visible;
+    transform: translate(-50%, 0);
+    animation: pillPulse 1.6s ease-in-out infinite;
+  }
+  @keyframes pillPulse {
+    0%, 100% { box-shadow: 0 4px 18px rgba(0,0,0,.55), 0 0 0 0 rgba(255,217,104,.45); }
+    50% { box-shadow: 0 4px 18px rgba(0,0,0,.55), 0 0 0 9px rgba(255,217,104,0); }
+  }
   @media (min-width: 720px) {
     .footer { flex-direction: row; align-items: flex-end; padding: 16px 16px calc(8px + env(safe-area-inset-bottom, 0px)); }
     .status { text-align: left; font-size: 13.5px; padding-bottom: 9px; }
@@ -380,6 +420,8 @@
       <button type="button" id="btnRestart">重新執行</button>
     </div>
   </div>
+
+  <div class="music-pill" id="musicPill" role="status">&#128266; 點一下畫面開啟音樂</div>
 </div>
 
 <script>
@@ -623,13 +665,26 @@
     g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
   })();
 
+  var sceneDrawReady = false;   // set once the first frame is about to run
   function resize() {
     var rect = outputEl.getBoundingClientRect();
     DPR = Math.min(2, window.devicePixelRatio || 1);
     W = Math.max(280, rect.width); H = Math.max(320, rect.height);
-    canvas.width = Math.round(W * DPR);
-    canvas.height = Math.round(H * DPR);
-    buildBlessing();
+    var bw = Math.round(W * DPR), bh = Math.round(H * DPR);
+    /* Assigning canvas.width clears the bitmap — even to the same value —
+       and ResizeObserver fires after the rAF draw but before paint, so a
+       bare resize paints one black frame (the tree "blinked out" while
+       expanding to full screen). Only resize when the bitmap really
+       changes, and repaint synchronously so the cleared canvas is never
+       presented empty. */
+    if (canvas.width !== bw || canvas.height !== bh) {
+      canvas.width = bw;
+      canvas.height = bh;
+      buildBlessing();
+      if (sceneDrawReady) draw(performance.now(), 0);
+    } else {
+      buildBlessing();
+    }
   }
   if (window.ResizeObserver) new ResizeObserver(resize).observe(outputEl);
   window.addEventListener("resize", resize);
@@ -1178,7 +1233,7 @@
   var lastTime = performance.now();
   var statusTimer = 0;
   var stageVisible = true;      // IntersectionObserver gate for the opening dwell
-  var idleWait = 0, dwellTarget = 2.0;
+  var idleWait = 0, dwellTarget = 5.0;
   var runClock = 0;
   /* Every phase (cursor press, compile, generation, expanding) is driven by
      accumulated requestAnimationFrame delta, capped at 50ms per frame and
@@ -1234,6 +1289,7 @@
     if (now - statusTimer > 100) { statusTimer = now; updateStatus(); }
     requestAnimationFrame(frame);
   }
+  sceneDrawReady = true;
   requestAnimationFrame(frame);
   if (window.IntersectionObserver) {
     new IntersectionObserver(function (entries) {
@@ -1316,11 +1372,47 @@
 
   /* The full program is already there, quietly waiting — no typing,
      no tree in the output window yet. */
+  var codeOffset = 0;   // transform offset of the code list while executing
+  function applyCodeOffset() {
+    codeLinesEl.style.transform =
+      codeOffset > 0 ? "translateY(" + (-codeOffset) + "px)" : "";
+  }
+  function resetCodeScroll() {
+    codeWrapEl.classList.remove("locked");
+    codeOffset = 0;
+    codeLinesEl.style.transition = "none";   // snap back, don't glide
+    applyCodeOffset();
+    void codeLinesEl.offsetHeight;           // flush before restoring
+    codeLinesEl.style.transition = "";
+    codeWrapEl.scrollTop = 0;
+  }
   function showStaticCode() {
     buildCodeLines();
     execLineIdx = -1;
-    codeWrapEl.scrollTop = 0;
+    resetCodeScroll();
   }
+
+  /* Keep the executing line in view by translating the whole code list
+     (compositor movement, no native-scroll repaint smearing). The list
+     only moves when the highlight would leave the panel, so the letter
+     loop cycling through its body lines doesn't bounce the code. */
+  function layoutCodeScroll() {
+    if (!codeWrapEl.classList.contains("locked")) return;
+    var row = codeLineEls[execLineIdx];
+    if (!row) return;
+    var wrapH = codeWrapEl.clientHeight;
+    if (!wrapH) return;
+    var padTop = 14;   // .code-wrap top padding
+    var maxOff = Math.max(0, codeLinesEl.scrollHeight + padTop + 10 - wrapH);
+    var rowTop = row.offsetTop + padTop;
+    if (rowTop < codeOffset + 6 || rowTop + row.offsetHeight > codeOffset + wrapH - 6) {
+      codeOffset = rowTop - wrapH * 0.38;
+    }
+    codeOffset = Math.max(0, Math.min(maxOff, codeOffset));
+    applyCodeOffset();
+  }
+  window.addEventListener("resize", layoutCodeScroll);
+  editorEl.addEventListener("transitionend", layoutCodeScroll);
 
   /* debugger-style execution highlight, one line at a time */
   var execLineIdx = -1;
@@ -1331,18 +1423,8 @@
     }
     execLineIdx = idx;
     if (idx < 0 || !codeLineEls[idx]) return;
-    var row = codeLineEls[idx];
-    row.classList.add("exec");
-    /* keep the executing line in view: on a phone only ~11 lines fit, so
-       scroll the panel to follow the highlight down the program */
-    var wrapRect = codeWrapEl.getBoundingClientRect();
-    var rowRect = row.getBoundingClientRect();
-    var rowTop = rowRect.top - wrapRect.top + codeWrapEl.scrollTop;
-    var viewTop = codeWrapEl.scrollTop;
-    var viewBottom = viewTop + codeWrapEl.clientHeight;
-    if (rowTop < viewTop + 6 || rowTop + rowRect.height > viewBottom - 6) {
-      codeWrapEl.scrollTop = Math.max(0, rowTop - codeWrapEl.clientHeight * 0.38);
-    }
+    codeLineEls[idx].classList.add("exec");
+    layoutCodeScroll();
   }
 
   function pressButtonVisual() {
@@ -1374,24 +1456,25 @@
     fakeCursorEl.classList.add("show");
   }
 
-  /* Driven by phaseClock (accumulated rAF delta): glide 0.85s, hover,
-     press at 1.12s, release and start compiling at 1.36s. */
+  /* Driven by phaseClock (accumulated rAF delta): a slow 1.25s glide,
+     a hover pause, press at 1.55s, release and start compiling at 1.85s.
+     A manual Run press skips all of this and starts right away. */
   function stepPressing() {
     if (pressMode === "manual") {
       if (phaseClock >= 0.24) beginCompile();
       return;
     }
     if (pressStep === 0) {
-      var p = Math.min(1, phaseClock / 0.85);
+      var p = Math.min(1, phaseClock / 1.25);
       var e = 1 - Math.pow(1 - p, 3);           // ease-out glide
       fakeCursorEl.style.left = (pressFromX + (pressToX - pressFromX) * e) + "px";
       fakeCursorEl.style.top = (pressFromY + (pressToY - pressFromY) * e) + "px";
-      if (phaseClock >= 1.12) {                  // hover pause, then press
+      if (phaseClock >= 1.55) {                  // hover pause, then press
         pressStep = 1;
         fakeCursorEl.classList.add("clicking");
         pressButtonVisual();
       }
-    } else if (pressStep === 1 && phaseClock >= 1.36) {
+    } else if (pressStep === 1 && phaseClock >= 1.85) {
       pressStep = 2;
       fakeCursorEl.classList.remove("clicking");
       fakeCursorEl.style.transition =
@@ -1427,6 +1510,11 @@
     runStarted = true;
     phase = "compiling";
     runBtnEl.disabled = true;
+    /* from here the code list moves by transform only (see layoutCodeScroll) */
+    codeWrapEl.scrollTop = 0;
+    codeOffset = 0;
+    applyCodeOffset();
+    codeWrapEl.classList.add("locked");
     termPanelEl.classList.add("open");
   }
 
@@ -1547,7 +1635,7 @@
     phase = "idle";
     runStarted = false;
     idleWait = 0;
-    dwellTarget = dwell || 1.6;
+    dwellTarget = dwell || 5.0;
     runClock = 0;
     phaseClock = 0; lastPhase = "idle"; pressStep = 0; compileStep = 0;
     resetReveal();
@@ -1567,7 +1655,10 @@
     showStaticCode();
     updateStatus();
   }
-  runIntro(2.0);   // let the code be seen first, then the cursor presses Run
+  /* The program sits open for ~5s so it can actually be read; only if
+     nobody presses Run in that time does the cursor glide over and press
+     it. Pressing Run yourself starts immediately. */
+  runIntro(5.0);
 
   /* ---------- interaction: drag to spin, double-tap fireworks ---------- */
   var dragging = false;
@@ -1634,7 +1725,7 @@
     }, 540);
   });
   document.getElementById("btnRestart").addEventListener("click", function () {
-    runIntro(1.6);
+    runIntro(5.0);   // same ~5s read-the-code pause before auto-Run
   });
 
   /* ---------- Jingle Bells as a music box, synthesized with WebAudio ----------
@@ -1681,11 +1772,24 @@
   var audioCtx = null, musicBus = null, musicTimer = null, liveOsc = [];
   var musicOn = true, musicStarted = false;
   var btnMusic = document.getElementById("btnMusic");
+  var musicPillEl = document.getElementById("musicPill");
+
+  /* The pill is visible exactly while music is wanted but not sounding —
+     i.e. the browser (LINE's in-app browser especially) is holding the
+     AudioContext suspended until a real touch. It disappears the moment
+     the context runs, and never shows after the user turns music off. */
+  function musicSounding() {
+    return musicStarted && audioCtx && audioCtx.state === "running";
+  }
+  function updateMusicPill() {
+    musicPillEl.classList.toggle("show", musicOn && !musicSounding());
+  }
 
   function buildAudioGraph() {
     var AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return false;
     audioCtx = new AC();
+    audioCtx.onstatechange = updateMusicPill;
 
     var comp = audioCtx.createDynamicsCompressor();
     comp.threshold.value = -20;
@@ -1805,10 +1909,14 @@
     if (!audioCtx && !buildAudioGraph()) {
       musicOn = false;
       btnMusic.setAttribute("aria-pressed", "false");
+      updateMusicPill();
       return;
     }
-    if (musicStarted) {                 // already sounding; just make sure
-      if (audioCtx.state !== "running") audioCtx.resume();
+    updateMusicPill();
+    if (musicStarted) {                 // already scheduled; just wake it
+      if (audioCtx.state !== "running") {
+        try { audioCtx.resume(); } catch (e) {}
+      }
       return;
     }
     /* Ask the context to run. On open this succeeds where autoplay is
@@ -1819,11 +1927,15 @@
     var resumePromise = null;
     try { resumePromise = audioCtx.resume(); } catch (e) {}
     function begin() {
-      if (!musicOn || musicStarted) return;   // turned off while waiting
-      if (audioCtx.state !== "running") return; // still blocked; wait for a touch
+      if (!musicOn || musicStarted) { updateMusicPill(); return; }
+      if (audioCtx.state !== "running") {     // still blocked; pill stays up
+        updateMusicPill();
+        return;
+      }
       musicStarted = true;
       fadeBusTo(1, fadeSeconds);        // gentle fade-in, never a sudden blast
       scheduleLoop();
+      updateMusicPill();
     }
     if (resumePromise && resumePromise.then) {
       resumePromise.then(begin, begin);
@@ -1837,6 +1949,7 @@
     musicStarted = false;
     if (musicTimer) { clearTimeout(musicTimer); musicTimer = null; }
     btnMusic.setAttribute("aria-pressed", "false");
+    updateMusicPill();
     if (!audioCtx || !musicBus) return;
     /* fade the bus out (reverb tail lingers a moment), then stop the
        scheduled oscillators so nothing can restart underneath */
@@ -1854,24 +1967,48 @@
   });
 
   /* Autoplay policy fallback: if the context was held suspended on open,
-     the first touch/click/key anywhere starts the music — no need to hunt
+     ANY gesture starts the music — tapping the pill area, pressing Run
+     yourself, dragging the tree, any button, any key. No need to hunt
      for the music button. A touch on the music button itself is left to
      its click handler, so pressing it first still turns the music off.
      Once the user has turned music off, touches never restart it. */
   function unlockMusic(e) {
     if (!musicOn) return;
-    if (musicStarted && audioCtx && audioCtx.state === "running") return;
+    if (musicSounding()) return;
     if (e && e.target && btnMusic.contains(e.target)) return;
     startMusic(1.0);
   }
   window.addEventListener("pointerdown", unlockMusic, true);
+  window.addEventListener("touchstart", unlockMusic, { capture: true, passive: true });
   window.addEventListener("touchend", unlockMusic, true);
   window.addEventListener("click", unlockMusic, true);
   window.addEventListener("keydown", unlockMusic, true);
 
+  /* Keep trying on our own, too: some in-app browsers release the context
+     a moment after load or when the page becomes visible/focused again,
+     and a context interrupted mid-song (call, app switch) should wake
+     back up. Retrying resume() is harmless while still blocked — the
+     pill stays up until a real touch lands. */
+  setInterval(function () {
+    if (musicOn && !musicSounding()) startMusic(1.0);
+  }, 1200);
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible" && musicOn && !musicSounding()) {
+      startMusic(1.0);
+    }
+  });
+  window.addEventListener("focus", function () {
+    if (musicOn && !musicSounding()) startMusic(1.0);
+  });
+  window.addEventListener("pageshow", function () {
+    if (musicOn && !musicSounding()) startMusic(1.0);
+  });
+
   /* Music on from the moment the page opens, fading in over about a
-     second so it accompanies the tree generating. */
+     second so it accompanies the tree generating. Where autoplay is
+     blocked, the pill prompts for the one tap that starts it. */
   startMusic(1.0);
+  updateMusicPill();
 })();
 </script>
 </body>
