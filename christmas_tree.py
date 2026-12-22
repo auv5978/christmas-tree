@@ -42,11 +42,13 @@ def add(t, angle, radius, char, kind, color=0, order=0.0):
     points.append((t, angle, radius, char, kind, color, order))
 
 
-# garland: a gold spiral of >>>>> around the tree
+# garland: two thick gold strands of >>>>> spiralling around the tree
 GARLAND_N = 850
 for i in range(GARLAND_N):
     t = 0.07 + 0.89 * i / GARLAND_N
-    add(t, t * math.tau * 5.5, radius_at(t) * 1.02, ">", 1, order=i / GARLAND_N)
+    add(t, t * math.tau * 5.5, radius_at(t) * 1.03, ">", 1, order=i / GARLAND_N)
+    add(t + 0.016, t * math.tau * 5.5, radius_at(t) * 1.03, ">", 1,
+        order=i / GARLAND_N)
 
 # 170 twinkling lights
 for i in range(LIGHT_COUNT):
@@ -65,25 +67,44 @@ for idx, (t, ang, color) in enumerate(BAUBLES):
         add(t + dy * 0.008, ang + dx * 0.038, radius_at(t), "x", 3,
             color=color, order=idx / len(BAUBLES))
 
-# trunk: brown letters at the base
+# trunk: a thick, tapered trunk of brown letters at the base
 trunk_n = 0
-for row in range(7):
-    for col in range(-3, 4):
-        add(1.0 + row * 0.016, col * 0.03, 0.055, "#", 4, order=row / 7)
+for row in range(9):
+    half = 5 + row // 3                      # wider towards the ground
+    for col in range(-half, half + 1):
+        shade = 0 if col < -half // 2 else (1 if col <= half // 2 else 2)
+        add(1.0 + row * 0.015, col * 0.011, 0,
+            "|" if col % 2 == 0 else "#", 4, color=shade, order=row / 9)
         trunk_n += 1
 
-# gifts under the tree (flat letter grids, angle/radius reused as x/y offsets)
+# gifts under the tree: lid, ribbon cross, bow and shaded sides,
+# drawn as flat letter grids (angle/radius fields reused as x/y offsets)
 gift_n = 0
-for cx, w, h, color in [(-0.30, 14, 10, 2), (0.22, 17, 12, 0), (0.42, 11, 8, 0)]:
-    for ry in range(h):
+for cx, w, h, color in [(-0.33, 18, 13, 2), (0.24, 21, 15, 0), (0.45, 14, 10, 3)]:
+    for ry in range(h + 2):                  # +2 rows for the bow
         for rx in range(w):
-            cross = rx == w // 2 or ry == h // 2
-            add(1.07 - ry * 0.010, cx + (rx - w / 2) * 0.009, 0,  # radius 0 = flat
-                "+" if cross else "x", 5, color=color, order=ry / h)
+            if ry == h + 1:                  # bow loops
+                if rx not in (w // 2 - 2, w // 2 - 1, w // 2 + 1, w // 2 + 2):
+                    continue
+                ch, col = "%", 1
+            elif ry == h:                    # bow knot
+                if rx not in (w // 2 - 1, w // 2, w // 2 + 1):
+                    continue
+                ch, col = "o", 1
+            elif ry == h - 1:                # lid, slightly wider look
+                ch, col = ("+", 1) if abs(rx - w // 2) <= 1 else ("#", color)
+            elif abs(rx - w // 2) <= 1 or ry == h // 2:   # ribbon cross
+                ch, col = "+", 1
+            elif rx == 0 or rx == w - 1:     # shaded edges
+                ch, col = "x", color + 10
+            else:
+                ch, col = "x", color
+            add(1.075 - ry * 0.0095, cx + (rx - w / 2) * 0.0085, 0,
+                ch, 5, color=col, order=ry / (h + 2))
             gift_n += 1
 
 # tree body fills the rest, so the total is exactly 9,253 letters
-tree_n = TOTAL_LETTERS - GARLAND_N - LIGHT_COUNT \
+tree_n = TOTAL_LETTERS - GARLAND_N * 2 - LIGHT_COUNT \
     - len(BAUBLES) * len(bauble_cells) - trunk_n - gift_n
 t_all = rng.random(tree_n) ** 0.72
 for t in t_all:
@@ -160,7 +181,7 @@ class Renderer:
         xs = cx + x3 * max_r
         ys = top_y + t * tree_h
         # flat gift letters: angle/radius fields hold x/y offsets
-        flat = kind == 5
+        flat = (kind == 5) | (kind == 4)
         xs = np.where(flat, cx + ang * tree_h, xs)
         ys = np.where(flat, top_y + t * tree_h, ys)
 
@@ -184,9 +205,9 @@ class Renderer:
                 col = (int(18 + 70 * b), int(70 + 165 * b), int(30 + 55 * b))
                 glyph = self.glyph(CHARS[i], col)
             elif k == 1:
-                col = [(138, 106, 42), (201, 162, 77), (232, 196, 118),
-                       (247, 227, 174)][min(3, int(front * 4))]
-                glyph = self.glyph(">", col, size=14)
+                col = [(160, 120, 40), (219, 176, 72), (250, 214, 110),
+                       (255, 242, 196)][min(3, int(front * 4))]
+                glyph = self.glyph(">", col, size=21)
             elif k == 2:
                 lights_on += 1
                 tw = 0.5 + 0.5 * math.sin(elapsed * 3.5 + i)
@@ -199,11 +220,14 @@ class Renderer:
                     [(18, 58, 125), (29, 95, 196), (63, 140, 255), (168, 210, 255)]
                 glyph = self.glyph("x", pal[min(3, int(front * 4))], size=15)
             elif k == 4:
-                glyph = self.glyph("#", (120, 78, 40))
+                bark = [(84, 52, 26), (128, 84, 42), (168, 116, 64)]
+                glyph = self.glyph(CHARS[i], bark[int(color[i]) % 3], size=20)
             else:
-                pal = [(192, 39, 29), (242, 211, 138), (232, 228, 218)]
-                col = pal[1] if CHARS[i] == "+" else pal[int(color[i]) % 3]
-                glyph = self.glyph(CHARS[i], col, size=15)
+                pal = [(204, 42, 32), (246, 216, 142), (238, 234, 224),
+                       (38, 150, 160)]
+                c = int(color[i])
+                col = pal[c] if c < 10 else tuple(int(v * 0.62) for v in pal[c - 10])
+                glyph = self.glyph(CHARS[i], col, size=16)
             s.blit(glyph, (xs[i] - glyph.get_width() / 2,
                            ys[i] - glyph.get_height() / 2))
 
