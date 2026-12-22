@@ -1,0 +1,1878 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<link rel="icon" href="data:," />
+<title>christmas_tree 聖誕禮物</title>
+<style>
+  * { box-sizing: border-box; }
+  /* truly full-bleed: the program window fills the whole screen edge to
+     edge, black extending past the safe areas; dvh tracks iOS toolbars */
+  html, body { height: 100dvh; width: 100dvw; }
+  body {
+    margin: 0;
+    padding: 0;
+    font-family: "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", system-ui, sans-serif;
+    background: #000;
+    color: #f4f1e6;
+    overflow: hidden;
+  }
+  .window {
+    position: relative;
+    height: 100dvh;
+    width: 100dvw;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    border-radius: 0;
+    overflow: hidden;
+    border: none;
+    background: #000;
+  }
+  /* ---- desktop-program title bar ---- */
+  .titlebar {
+    flex: 0 0 calc(32px + env(safe-area-inset-top, 0px));
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: env(safe-area-inset-top, 0px) 8px 0 14px;
+    background: linear-gradient(#fdfdfd, #e9e9ec 55%, #dcdce0);
+    color: #2b2b30;
+    user-select: none;
+  }
+  .titlebar .dot {
+    width: 11px; height: 11px; border-radius: 3px; flex: 0 0 auto;
+    background: linear-gradient(160deg, #2fae5f, #146c38);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.55);
+  }
+  .titlebar .name {
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: 14px; font-weight: 600; letter-spacing: .02em;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .titlebar .win-btns { margin-left: auto; display: flex; align-items: center; color: #55555c; }
+  .titlebar .win-btns span {
+    width: 42px; height: 30px; display: grid; place-items: center;
+    font-size: 13px; line-height: 1;
+  }
+  .titlebar .win-btns .close { font-size: 15px; }
+  /* ---- stage: code panel + output window side by side ---- */
+  .stage {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: row;
+    background: #000;
+    overflow: hidden;
+    touch-action: none;
+  }
+  .output {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0; min-height: 0;
+    background: radial-gradient(120% 90% at 50% 38%, #0a1424 0%, #04070e 55%, #000 100%);
+    overflow: hidden;
+    cursor: grab;
+  }
+  .output.dragging { cursor: grabbing; }
+  canvas#scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .output-head {
+    position: absolute; top: 0; left: 0; right: 0; height: 28px; z-index: 4;
+    display: flex; align-items: center; gap: 8px;
+    padding: 0 6px 0 12px;
+    background: linear-gradient(#2b2f38, #1c1f26);
+    border-bottom: 1px solid rgba(255,255,255,.14);
+    color: #cfd6e2;
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: 12.5px;
+    user-select: none;
+    transition: opacity .6s ease;
+  }
+  .output-head .odot {
+    width: 9px; height: 9px; border-radius: 2px; flex: 0 0 auto;
+    background: linear-gradient(160deg, #4ccf6d, #146c38);
+  }
+  .output-head .win-btns { margin-left: auto; display: flex; color: #8a93a5; }
+  .output-head .win-btns span { width: 34px; height: 24px; display: grid; place-items: center; font-size: 12px; }
+  .stage.expanded .output-head { opacity: 0; pointer-events: none; }
+
+  .blessing {
+    position: absolute; width: 1px; height: 1px;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
+  .hint {
+    position: absolute; left: 12px; bottom: 66px; z-index: 3;
+    font-size: 11.5px; line-height: 1.45; white-space: nowrap; color: rgba(240,246,255,.85);
+    background: rgba(4,10,8,.55); padding: 3px 8px; border-radius: 8px;
+    text-shadow: 0 1px 6px rgba(0,0,0,.9);
+    pointer-events: none;
+    opacity: 0; transition: opacity 1s ease .5s;
+  }
+  .hint.show { opacity: 1; }
+
+  /* ---- code editor: left panel, the program sits open waiting for Run ---- */
+  .editor {
+    position: relative; z-index: 5;
+    flex: 0 0 clamp(348px, 40%, 520px);
+    min-width: 0; min-height: 0;
+    display: flex; flex-direction: column;
+    background: #10131c;
+    border-right: 1px solid rgba(255,255,255,.14);
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+    container-type: inline-size;
+    overflow: hidden;
+    transition: flex-basis .9s ease, opacity .55s ease .15s, transform .9s ease;
+  }
+  .editor.gone {
+    flex-basis: 0;
+    opacity: 0;
+    transform: translateX(-24px);
+    pointer-events: none;
+    border-right: none;
+  }
+  /* once Run is pressed and the program executes, the editor shrinks to a
+     narrow strip and the tree output takes most of the screen */
+  .stage.running .editor { flex-basis: clamp(252px, 25%, 360px); }
+  .editor-top {
+    flex: 0 0 auto;
+    display: flex; align-items: stretch; gap: 8px;
+    background: #171b28;
+    border-bottom: 1px solid rgba(255,255,255,.08);
+    padding: 0 10px 0 0;
+  }
+  .editor .tab {
+    display: flex; align-items: center; gap: 8px;
+    padding: 9px 14px 8px;
+    background: #10131c;
+    border-top: 2px solid #2fae5f;
+    color: #e8ecf4; font-size: 13px; white-space: nowrap;
+  }
+  .editor .tab .tab-dot {
+    width: 9px; height: 9px; border-radius: 2px; flex: 0 0 auto;
+    background: linear-gradient(160deg, #4ccf6d, #146c38);
+  }
+  .editor .tab .tab-x { color: #7c8698; font-size: 12px; }
+  .run-btn {
+    position: relative;
+    margin-left: auto; align-self: center;
+    display: flex; align-items: center; gap: 7px;
+    min-height: 46px;
+    padding: 9px 20px;
+    border-radius: 10px;
+    border: 1px solid rgba(120,255,160,.55);
+    background: linear-gradient(#22a44c, #146c38);
+    color: #eafff0;
+    font: inherit; font-size: 16px; font-weight: 700;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    box-shadow: 0 2px 12px rgba(20,140,70,.45);
+    transition: transform .12s ease, filter .12s ease, box-shadow .12s ease;
+    animation: runBreath 2.4s ease-in-out infinite;
+  }
+  @keyframes runBreath {
+    0%, 100% { box-shadow: 0 2px 10px rgba(20,140,70,.35), 0 0 0 0 rgba(76,207,109,.0); }
+    50% { box-shadow: 0 2px 14px rgba(20,140,70,.55), 0 0 18px 2px rgba(76,207,109,.45); }
+  }
+  .run-btn:hover { filter: brightness(1.12); }
+  .run-btn:focus-visible { outline: 2px solid #a5f08a; outline-offset: 2px; }
+  .run-btn .f11 {
+    font-size: 10.5px; font-weight: 600; color: #b9f4cd;
+    border: 1px solid rgba(185,244,205,.5); border-radius: 4px; padding: 0 4px;
+  }
+  .run-btn.pressed {
+    transform: translateY(2px) scale(.93); filter: brightness(1.4);
+    background: linear-gradient(#146c38, #0d4a26);
+    box-shadow: inset 0 3px 8px rgba(0,0,0,.45), 0 0 0 6px rgba(76,207,109,.25), 0 0 24px rgba(76,207,109,.85);
+    animation: none;
+  }
+  .run-btn .ripple {
+    position: absolute; left: 50%; top: 50%;
+    width: 14px; height: 14px; margin: -7px 0 0 -7px;
+    border-radius: 50%;
+    border: 2.5px solid rgba(190,255,210,.95);
+    pointer-events: none;
+    animation: rippleOut .65s ease-out forwards;
+  }
+  @keyframes rippleOut {
+    0% { transform: scale(.4); opacity: 1; }
+    100% { transform: scale(6.5); opacity: 0; }
+  }
+  .run-btn:disabled { cursor: default; }
+  .code-wrap {
+    flex: 1 1 auto; min-height: 0;
+    overflow-y: auto; overflow-x: hidden;
+    scrollbar-width: none;
+    padding: 14px 8px 10px 0;
+  }
+  .code-wrap::-webkit-scrollbar { display: none; }
+  .cl {
+    display: none;
+    align-items: baseline;
+    font-size: clamp(10px, 2.95cqw, 14px);
+    line-height: 1.62;
+    white-space: pre;
+    color: #d6deeb;
+    border-radius: 3px;
+  }
+  .cl.on { display: flex; }
+  /* the line currently executing: debugger-style highlight + arrow */
+  .cl.exec {
+    background: rgba(76,207,109,.20);
+    box-shadow: inset 3px 0 0 #4ccf6d;
+    color: #f2fff5;
+  }
+  .cl.exec .ln { color: #a5f08a; font-weight: 700; }
+  .cl.exec .ln::before { content: "\25B6 "; font-size: .72em; color: #4ccf6d; }
+  .cl.bless.exec { background: rgba(255,217,104,.26); box-shadow: inset 3px 0 0 #ffd968; }
+  .cl.bless .tk-str { color: #ffd968; font-weight: 700; }
+  .cl .ln {
+    flex: 0 0 3.9em; text-align: right; padding-right: 1em;
+    color: #46536b; user-select: none;
+  }
+  .cl .lc { flex: 1 1 auto; min-width: 0; }
+  .tk-kw { color: #ff7edb; }
+  .tk-type { color: #4ec9b0; }
+  .tk-fn { color: #82aaff; }
+  .tk-str { color: #a5d6a7; }
+  .tk-num { color: #f78c6c; }
+  .tk-com { color: #69758c; font-style: italic; }
+  .tk-pp { color: #c792ea; }
+  .editor .cursor {
+    display: inline-block; width: .58em; height: 1.08em;
+    margin-left: 1px;
+    background: #d9fbe3; vertical-align: text-bottom;
+    animation: blink .8s steps(1) infinite;
+  }
+  @keyframes blink { 50% { opacity: 0; } }
+  .term-panel {
+    flex: 0 0 auto; height: 0; overflow: hidden;
+    background: #070a08;
+    border-top: 1px solid rgba(120,255,160,.22);
+    transition: height .45s ease;
+    font-size: clamp(11.5px, 3.1vw, 15px);
+    line-height: 1.7;
+  }
+  .term-panel.open { height: 108px; }
+  .term-panel .term-inner { padding: 8px 14px; }
+  .term-panel .prompt { color: #4ade80; font-weight: 700; }
+  .term-panel .cmd { color: #f5f5f0; }
+  .term-panel .out { color: #9fb3a4; }
+  .term-panel .ok { color: #4ade80; }
+  .editor .run-hint { display: none; }   /* the breathing Run button says it */
+  .fake-cursor {
+    position: absolute; z-index: 8; width: 22px; height: 31px;
+    background: #fff;
+    clip-path: polygon(0 0, 100% 62%, 58% 66%, 78% 100%, 58% 100%, 40% 70%, 0 100%);
+    filter: drop-shadow(0 2px 4px rgba(0,0,0,.85));
+    opacity: 0; pointer-events: none;
+    transform-origin: 2px 2px;
+  }
+  .fake-cursor.show { opacity: 1; }
+  .fake-cursor.clicking { transform: scale(.78); }
+
+  /* ---- footer: thin translucent overlay, does not eat the tree's height ---- */
+  .footer {
+    position: absolute; left: 0; right: 0; bottom: 0; z-index: 7;
+    background: linear-gradient(rgba(6,10,16,0), rgba(6,10,16,.82) 34%, rgba(6,10,16,.92));
+    padding: 14px 12px calc(7px + env(safe-area-inset-bottom, 0px));
+    display: flex; flex-direction: column; gap: 5px;
+    pointer-events: none;
+  }
+  .footer .controls, .footer .status { pointer-events: auto; }
+  .status {
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: 11.8px; color: #a9c6ae; letter-spacing: .01em;
+    text-align: center; white-space: nowrap;
+  }
+  .status b { color: #e8f5e4; font-weight: 600; }
+  .controls { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
+  .controls button {
+    min-height: 38px;
+    border-radius: 11px;
+    border: 1px solid rgba(255,255,255,.18);
+    background: linear-gradient(#2a313b, #1b2029);
+    color: #f2f0e6;
+    font: inherit; font-size: 14.5px; font-weight: 600;
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 6px 4px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .controls button:active { transform: translateY(1px); }
+  .controls button .state {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: #5a6470; flex: 0 0 auto;
+  }
+  .controls button[aria-pressed="true"] .state {
+    background: #ffd968; box-shadow: 0 0 8px rgba(255,217,104,.9);
+  }
+  @media (min-width: 720px) {
+    .footer { flex-direction: row; align-items: flex-end; padding: 16px 16px calc(8px + env(safe-area-inset-bottom, 0px)); }
+    .status { text-align: left; font-size: 13.5px; padding-bottom: 9px; }
+    .controls { margin-left: auto; display: flex; }
+    .controls button { padding: 6px 18px; }
+    .hint { max-width: none; }
+  }
+  /* phone: code on top, output below, one screen */
+  @media (max-width: 719px) {
+    .stage { flex-direction: column; }
+    .editor {
+      flex: 0 0 43%;
+      border-right: none;
+      border-bottom: 1px solid rgba(255,255,255,.14);
+    }
+    /* executing: code becomes a narrow top strip (executing lines only,
+       highlight follows), the tree below gets ~75% of the height */
+    .stage.running .editor { flex-basis: 25%; }
+    .editor.gone { flex-basis: 0; transform: translateY(-24px); border-bottom: none; }
+    .editor .tab { padding: 9px 8px 8px; font-size: 12.5px; }
+    .run-btn { min-height: 46px; padding: 8px 18px; font-size: 16px; }
+    .run-btn .f11 { display: none; }
+    .editor-top { padding-right: 8px; }
+    .hint { bottom: 92px; }
+    .status { font-size: 11.5px; }
+  }
+</style>
+</head>
+<body>
+<div class="window">
+  <div class="titlebar" aria-hidden="true">
+    <span class="dot"></span>
+    <span class="name">christmas_tree.py</span>
+    <span class="win-btns"><span>&#8211;</span><span>&#9634;</span><span class="close">&#10005;</span></span>
+  </div>
+
+  <div class="stage" id="stage">
+    <div class="editor" id="editor" role="region" aria-label="christmas_tree.py 程式碼編輯器">
+      <div class="editor-top">
+        <div class="tab"><span class="tab-dot"></span>christmas_tree.py<span class="tab-x">&#10005;</span></div>
+        <button type="button" class="run-btn" id="runBtn" aria-label="執行程式 Run">&#9654; Run<span class="f11">F11</span></button>
+      </div>
+      <div class="code-wrap" id="codeWrap"><div id="codeLines"></div></div>
+      <div class="term-panel" id="termPanel"><div class="term-inner" id="termLines"></div></div>
+      <div class="run-hint">按 &#9654; Run 執行程式</div>
+    </div>
+
+    <div class="output" id="output">
+      <canvas id="scene" role="img" aria-label="由九千多個文字字元拼成、緩慢旋轉的 3D 聖誕樹，掛著紅藍彩球、金色串飾與閃爍燈泡，樹下有禮物盒"></canvas>
+      <div class="output-head" aria-hidden="true">
+        <span class="odot"></span>christmas_tree
+        <span class="win-btns"><span>&#8211;</span><span>&#9634;</span><span>&#10005;</span></span>
+      </div>
+      <div class="blessing" id="blessing">
+        <h1>Merry Christmas!</h1>
+      </div>
+      <div class="hint" id="hint">拖曳轉動 · 雙擊放煙火</div>
+    </div>
+
+    <div class="fake-cursor" id="fakeCursor"></div>
+  </div>
+
+  <div class="footer">
+    <div class="status" id="status"></div>
+    <div class="controls">
+      <button type="button" id="btnLights" aria-pressed="true"><span class="state"></span>燈光</button>
+      <button type="button" id="btnMusic" aria-pressed="true"><span class="state"></span>音樂</button>
+      <button type="button" id="btnFire">放煙火</button>
+      <button type="button" id="btnRestart">重新執行</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ---------- seeded RNG (same tree every visit) ---------- */
+  var seed = 20261225;
+  function rand() {
+    seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+    var t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+  function rr(a, b) { return a + rand() * (b - a); }
+
+  /* ---------- colour ladders (cached strings, no per-frame building) ---------- */
+  function hexLerp(c1, c2, f) {
+    var a = parseInt(c1.slice(1), 16), b = parseInt(c2.slice(1), 16);
+    var r = Math.round(((a >> 16) & 255) + (((b >> 16) & 255) - ((a >> 16) & 255)) * f);
+    var g = Math.round(((a >> 8) & 255) + (((b >> 8) & 255) - ((a >> 8) & 255)) * f);
+    var bl = Math.round((a & 255) + ((b & 255) - (a & 255)) * f);
+    return "rgb(" + r + "," + g + "," + bl + ")";
+  }
+  function ladder(stops, n) {
+    var out = [];
+    for (var i = 0; i < n; i++) {
+      var f = i / (n - 1) * (stops.length - 1);
+      var j = Math.min(stops.length - 2, Math.floor(f));
+      out.push(hexLerp(stops[j], stops[j + 1], f - j));
+    }
+    return out;
+  }
+  var GREEN  = ladder(["#07240f", "#0d4a22", "#157a36", "#22a44c", "#4ccf6d", "#a5f08a"], 16);
+  var RED    = ladder(["#4d060d", "#8f0f1c", "#c81e2b", "#ef3b47", "#ff8a7a", "#ffd9c9"], 10);
+  var BLUE   = ladder(["#061a4d", "#0d2f8f", "#1a4fc8", "#3573ef", "#7ab0ff", "#d3e6ff"], 10);
+  var GOLD   = ladder(["#5c3d05", "#a8740d", "#e0a81e", "#ffd968", "#fff3b0"], 8);
+  /* bulbs run from deep amber (dim trough) to near-white gold (peak) */
+  var LIGHTC = ladder(["#3a2703", "#7a5208", "#c98a12", "#f5b921", "#ffd968", "#ffedb0", "#fffbe8"], 12);
+  var CREAM  = ladder(["#6b5518", "#b08d2e", "#e3c26a", "#f7e3a1", "#fff8dc"], 8);
+  /* garland gold: saturated deep-gold shadow up to a bright glossy highlight */
+  var GARLANDC = ladder(["#6e4300", "#a86a06", "#dd950c", "#ffb812", "#ffd93d", "#ffe985", "#fff8d0"], 8);
+  var SNOWC  = ladder(["#2c3850", "#4d5f82", "#7e93b5", "#b9cbe4", "#e8f0fb"], 8);
+  var BROWN  = ladder(["#2a1708", "#54300f", "#7d4c1c", "#a06a30"], 6);
+  var GIFT_PALETTES = [
+    ladder(["#8a8f99", "#cfd3da", "#f4f6f8", "#ffffff"], 6),   // white box
+    ladder(["#5c060d", "#a3121f", "#d92332", "#ff6a5e"], 6),   // big red box
+    ladder(["#4d060d", "#8f0f1c", "#c81e2b", "#ef5a52"], 6)    // red box
+  ];
+  var RIBBONS = [
+    ladder(["#7d0d18", "#c81e2b", "#ff7a6a"], 5),
+    ladder(["#8a5d08", "#e0a81e", "#ffe89a"], 5),
+    ladder(["#9aa0ab", "#e8ecf1", "#ffffff"], 5)
+  ];
+
+  /* ---------- tree profile: plump rounded cone, like the original video ----------
+     The radius grows fast through the upper and middle sections (pow 0.60,
+     not a straight slim cone), each pine layer flares outward at its skirt
+     without pinching in above it, and only the very tip stays pointed. */
+  function profile(t) {           // t: 0 top -> 1 bottom, returns radius in tree-height units
+    if (t <= 0) return 0.004;
+    var tiers = 7;
+    var local = (t * tiers) % 1;
+    var base = 0.08 + 0.92 * Math.pow(t, 0.60);    // full belly: mid-height already ~69% of base radius
+    var tierFactor = 0.79 + 0.26 * local;          // layered skirts flare out, shelves stay plump
+    var taper = Math.min(1, 0.22 + t * 3.2);       // pointed tip only
+    return 0.43 * base * tierFactor * taper;       // max diameter ≈ 0.91 x tree height, round and full
+  }
+
+  /* ---------- generate exactly 9,253 letters, 170 of them lights ---------- */
+  var FOLIAGE_CH = "&%+xoU>-*=#";
+  var foliage = [], garland = [], ornaments = [], lights = [],
+      gifts = [], snow = [], trunk = [];
+  var i, t, th;
+
+  var ROWS = 36;   // the tree is generated row by row, top row first
+  for (i = 0; i < 5980; i++) {   // 220 letters moved to the second garland strand; total stays 9,253
+    t = Math.pow(rand(), 0.60);   // spread a little more into the fuller upper body
+    th = rand() * Math.PI * 2;
+    var r = profile(t) * rr(0.93, 1.02);           // tight silhouette, no fuzzy halo
+    foliage.push({
+      t: t, th: th, r: r,
+      yj: rr(-0.004, 0.004),
+      ch: FOLIAGE_CH[(rand() * FOLIAGE_CH.length) | 0],
+      shade: rand(),
+      row: Math.min(ROWS - 1, (t * ROWS) | 0)
+    });
+  }
+  // garland: a thick double-strand ">>>>>" gold ribbon wound around the
+  // cone — two tight parallel spirals (upper strand bright, lower strand
+  // deeper gold) so it reads as one weighty gold line on a phone screen
+  var TURNS = 4.25;
+  for (i = 0; i < 220; i++) {
+    var s = i / 219;
+    t = 0.10 + 0.86 * s;
+    for (var strand = 0; strand < 2; strand++) {
+      var tt = Math.min(0.985, t + strand * 0.026);
+      garland.push({
+        t: tt, th: s * TURNS * Math.PI * 2 + 0.6 - strand * 0.06,
+        r: profile(tt) * 1.03 + 0.008,
+        ch: ">", shade: rand(), s: s, strand: strand
+      });
+    }
+  }
+  // ornaments: 16 big baubles x 70 'x' letters each, red / blue alternating
+  for (var b = 0; b < 16; b++) {
+    t = 0.16 + 0.78 * (b / 15) + rr(-0.02, 0.02);
+    th = b * 2.39996 + rr(-0.3, 0.3);              // golden-angle spread
+    var ballR = rr(0.036, 0.050);   // baubles sized up with the fatter tree
+    var pts = [];
+    for (i = 0; i < 70; i++) {
+      var a = rand() * Math.PI * 2, d = Math.sqrt(rand());
+      var dx = Math.cos(a) * d, dy = Math.sin(a) * d;
+      // highlight toward upper-left, dark rim
+      var hl = 0.55 - dx * 0.38 - dy * 0.42 - d * d * 0.35 + rand() * 0.12;
+      pts.push({ dx: dx * ballR, dy: dy * ballR, hl: Math.max(0, Math.min(1, hl)) });
+    }
+    ornaments.push({
+      t: t, th: th, r: profile(t) * 0.98, ballR: ballR,
+      red: b % 2 === 0, pts: pts
+    });
+  }
+  // lights: exactly 170 gold bulbs on the cone surface
+  for (i = 0; i < 170; i++) {
+    t = 0.08 + 0.88 * Math.pow(rand(), 0.6);
+    lights.push({
+      t: t, th: rand() * Math.PI * 2,
+      r: profile(t) * 1.04 + 0.004,
+      phase: rand() * Math.PI * 2,   // every bulb on its own rhythm, never in rows
+      speed: rr(1.1, 4.3)
+    });
+  }
+  // lights switch on row by row, top first: rank by height
+  lights.slice().sort(function (a, b) { return a.t - b.t; })
+    .forEach(function (p, k) { p.rank = k / lights.length; });
+  // trunk
+  for (i = 0; i < 120; i++) {
+    trunk.push({
+      dx: rr(-0.050, 0.050), dy: rr(-0.03, 0.07),   // sturdier trunk under the plump body
+      ch: rand() < 0.6 ? "|" : "#", shade: rand(), groundAt: rand() * 0.7
+    });
+  }
+  // dotted snow ground (ellipse)
+  for (i = 0; i < 730; i++) {
+    var sa = rand() * Math.PI * 2, sd = Math.sqrt(rand());
+    var sdx = Math.cos(sa) * sd * 0.52;   // snow ground widens with the base
+    var sdy = 0.045 + Math.sin(sa) * sd * 0.075;
+    if (Math.abs(sdx) < 0.48 && sdy < 0.088) sdy = 0.088 + rand() * 0.034;
+    snow.push({
+      dx: sdx,
+      dy: sdy,
+      ch: rand() < 0.75 ? "." : (rand() < 0.5 ? "·" : "*"),
+      shade: 1 - sd * 0.7 + rand() * 0.25,
+      groundAt: 0.25 + rand() * 0.75
+    });
+  }
+  // three gift boxes under the tree, 231 letters each
+  var giftDefs = [   // spread wider to sit under the fatter base
+    { cx: -0.27, w: 0.15, h: 0.09, bottom: 0.088, pal: 0 },
+    { cx:  0.08, w: 0.175, h: 0.11, bottom: 0.096, pal: 1 },
+    { cx:  0.30, w: 0.125, h: 0.078, bottom: 0.084, pal: 2 }
+  ];
+  giftDefs.forEach(function (gd) {
+    var top = gd.bottom - gd.h;
+    var made = 0;
+    function pushGift(dx, dy, ribbon, shade) {
+      gifts.push({
+        dx: dx, dy: dy, pal: gd.pal, ribbon: ribbon,
+        ch: rand() < 0.62 ? "#" : (rand() < 0.55 ? "%" : "+"),
+        shade: Math.max(0, Math.min(1, shade)),
+        giftAt: rand()
+      });
+      made++;
+    }
+    var COLS = 13, ROWS = 9, c, r;
+    for (r = 0; r < ROWS; r++) {                       // front face grid
+      for (c = 0; c < COLS; c++) {
+        var fx = -0.5 + (c + 0.5) / COLS + rr(-0.012, 0.012);
+        var fy = (r + 0.5) / ROWS + rr(-0.012, 0.012);
+        pushGift(gd.cx + fx * gd.w, top + fy * gd.h,
+                 c === 6 || r === 4,
+                 0.42 + (1 - fy) * 0.38 + rand() * 0.18);
+      }
+    }
+    for (r = 0; r < 3; r++) {                          // lid / top face
+      for (c = 0; c < COLS; c++) {
+        var tx = -0.5 + (c + 0.5) / COLS;
+        var ty = (r + 0.5) / 3;
+        pushGift(gd.cx + tx * gd.w + ty * 0.035, top - ty * 0.030,
+                 c === 6, 0.78 + rand() * 0.22);
+      }
+    }
+    for (r = 0; r < ROWS; r++) {                       // side face (darker)
+      for (c = 0; c < 3; c++) {
+        pushGift(gd.cx + gd.w / 2 + (c + 0.5) / 3 * 0.035,
+                 top - 0.030 + ((r + 0.5) / ROWS) * gd.h + (c / 3) * 0.010,
+                 false, 0.16 + rand() * 0.18);
+      }
+    }
+    while (made < 231) {                               // crisp perimeter
+      var edge = (rand() * 4) | 0, e = rand();
+      var ex, ey;
+      if (edge === 0) { ex = gd.cx - gd.w / 2 + e * gd.w; ey = top; }
+      else if (edge === 1) { ex = gd.cx - gd.w / 2 + e * gd.w; ey = gd.bottom; }
+      else if (edge === 2) { ex = gd.cx - gd.w / 2; ey = top + e * gd.h; }
+      else { ex = gd.cx + gd.w / 2; ey = top + e * gd.h; }
+      pushGift(ex, ey, false, 0.88 + rand() * 0.12);
+    }
+  });
+
+  var ornamentLetters = ornaments.reduce(function (n, o) { return n + o.pts.length; }, 0);
+  var LETTERS = foliage.length + garland.length + ornamentLetters +
+                lights.length + trunk.length + snow.length + gifts.length;
+  var LIGHTS = lights.length;
+  // LETTERS === 9253, LIGHTS === 170 by construction; status shows the real counts.
+
+  /* ---------- canvas setup ---------- */
+  var stage = document.getElementById("stage");
+  var outputEl = document.getElementById("output");
+  var canvas = document.getElementById("scene");
+  var ctx = canvas.getContext("2d");
+  var W = 0, H = 0, DPR = 1;
+  var stars = [], flakes = [];
+  for (i = 0; i < 160; i++) {
+    stars.push({ x: rand(), y: rand(), r: rr(0.5, 1.5), phase: rand() * 6.28, speed: rr(0.4, 1.6) });
+  }
+  for (i = 0; i < 70; i++) {
+    flakes.push({ x: rand(), y: rand(), r: rr(0.8, 2.4), vy: rr(0.012, 0.035), sway: rr(0.5, 1.6), phase: rand() * 6.28 });
+  }
+  // pre-rendered glow sprite for bulbs/star/sparkles: one radial-gradient
+  // bitmap stamped per light, no per-frame shadowBlur, so phones hold 60fps
+  var glow = document.createElement("canvas");
+  glow.width = glow.height = 64;
+  (function () {
+    var g = glow.getContext("2d");
+    var grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grad.addColorStop(0, "rgba(255,252,232,1)");
+    grad.addColorStop(0.16, "rgba(255,234,160,0.80)");
+    grad.addColorStop(0.42, "rgba(255,196,64,0.34)");
+    grad.addColorStop(1, "rgba(255,180,40,0)");
+    g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
+  })();
+
+  function resize() {
+    var rect = outputEl.getBoundingClientRect();
+    DPR = Math.min(2, window.devicePixelRatio || 1);
+    W = Math.max(280, rect.width); H = Math.max(320, rect.height);
+    canvas.width = Math.round(W * DPR);
+    canvas.height = Math.round(H * DPR);
+    buildBlessing();
+  }
+  if (window.ResizeObserver) new ResizeObserver(resize).observe(outputEl);
+  window.addEventListener("resize", resize);
+  resize();
+
+  /* ---------- state ---------- */
+  var AUTO_SPEED = 0.30;                       // rad/s once complete, one turn ~21s
+  var angle = 0, vel = 0;
+  var tilt = 0;
+  var lightsOn = true;
+  /* idle (code + empty output) -> pressing -> compiling -> running
+     (code line by line, tree row by row) -> expanding -> done */
+  var phase = "idle";
+  var reveal = null;
+  function resetReveal() {
+    /* slightly negative: the output window is truly empty before Run,
+       not even the first garland '>' or the first light */
+    reveal = { rows: -0.001, ground: -0.01, garland: -0.01, baubles: 0,
+               lights: -0.01, gifts: -0.01, star: 0, blessing: -0.01 };
+  }
+  resetReveal();
+  var celebrated = false;
+  var fireworks = [];
+  var assembledLetters = 0, assembledLights = 0;   // counted from the real arrays each frame
+
+  var blessingEl = document.getElementById("blessing");
+  var hintEl = document.getElementById("hint");
+  var statusEl = document.getElementById("status");
+  var lastStatus = "";
+  function updateStatus() {
+    var deg = ((angle * 180 / Math.PI) % 360 + 360) % 360;
+    var shownLetters = (phase === "done" || phase === "expanding") ? LETTERS : assembledLetters;
+    var shownLights = (phase === "done" || phase === "expanding") ? LIGHTS : assembledLights;
+    var txt = "rotation <b>" + deg.toFixed(1) + "°</b>&nbsp;&nbsp; lights <b>" +
+              shownLights + "</b>&nbsp;&nbsp; letters <b>" + shownLetters.toLocaleString("en-US") + "</b>";
+    if (txt !== lastStatus) { statusEl.innerHTML = txt; lastStatus = txt; }
+  }
+  updateStatus();
+
+  /* ---------- fireworks ---------- */
+  var FW_COLORS = ["#ffd968", "#ff5a5a", "#6ab0ff", "#7dff9a", "#ff9ecb", "#ffffff"];
+  function launchFirework(x, y) {
+    var color = FW_COLORS[(Math.random() * FW_COLORS.length) | 0];
+    var color2 = FW_COLORS[(Math.random() * FW_COLORS.length) | 0];
+    for (var k = 0; k < 80; k++) {
+      var a = Math.random() * Math.PI * 2;
+      var sp = 60 + Math.pow(Math.random(), 0.6) * 240;
+      fireworks.push({
+        x: x, y: y, px: x, py: y,
+        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 40,
+        life: 0, ttl: rr(0.9, 1.7),
+        color: Math.random() < 0.7 ? color : color2,
+        size: rr(1.2, 2.4)
+      });
+    }
+  }
+  function celebrate() {
+    launchFirework(W * 0.28, H * 0.30);
+    setTimeout(function () { launchFirework(W * 0.72, H * 0.24); }, 380);
+  }
+
+  /* ---------- blessing as letter art: same little characters as the tree ----------
+     "Merry Christmas!" sampled offscreen into points, each point drawn as
+     one small character that prints row by row and keeps twinkling.
+     These letters are decoration only — never counted in the tree's 9,253. */
+  var blessPts = [], blessBoxH = 64, blessBuiltW = 0, blessOffsetY = 34;
+  var BLESS_CH = "&%+xoU>*";
+  function sampleText(text, fontPx, fontFamily, weight, step, yOff, out) {
+    var SS = 2;                                   // supersample for clean edges
+    var off = document.createElement("canvas");
+    var octx = off.getContext("2d");
+    var font = weight + " " + (fontPx * SS) + "px " + fontFamily;
+    octx.font = font;
+    var tw = octx.measureText(text).width;
+    var maxW = (W - 18) * SS;
+    if (tw > maxW) {                              // shrink to fit, never clip
+      fontPx = fontPx * maxW / tw;
+      font = weight + " " + (fontPx * SS) + "px " + fontFamily;
+      octx.font = font;
+      tw = octx.measureText(text).width;
+    }
+    off.width = Math.ceil(tw) + 8;
+    off.height = Math.ceil(fontPx * SS * 1.32);
+    octx.font = font;
+    octx.textBaseline = "middle";
+    octx.fillStyle = "#fff";
+    octx.fillText(text, 4, off.height / 2);
+    var data = octx.getImageData(0, 0, off.width, off.height).data;
+    for (var y = 0; y < off.height; y += step) {
+      for (var x = 0; x < off.width; x += step) {
+        if (data[(y * off.width + x) * 4 + 3] < 120) continue;
+        /* colour by letter column, like the video's colourful letters:
+           each character is mostly one colour, so the words stay readable */
+        var band = Math.floor((x / SS) / 27) % 4;
+        var pal = Math.random() < 0.14 ? GOLD
+          : [GOLD, RED, GREEN, BLUE][band];
+        out.push({
+          dx: x / SS - off.width / SS / 2,
+          dy: yOff + y / SS,
+          ch: BLESS_CH[(Math.random() * BLESS_CH.length) | 0],
+          pal: pal,
+          shade: 0.62 + Math.random() * 0.36,
+          phase: Math.random() * Math.PI * 2,
+          speed: 1.4 + Math.random() * 2.4
+        });
+      }
+    }
+    return fontPx * 1.32;                         // line height consumed
+  }
+  function buildBlessing() {
+    if (!W || !BLESS_CH) return;
+    /* Rebuild only when the size class really changes (phone rotation etc.).
+       The editor collapsing widens the output but must not reshuffle the
+       blessing letters mid-animation. */
+    if (blessBuiltW && Math.abs(W - blessBuiltW) < 24) return;
+    if (blessBuiltW >= 560 && W >= 560) return;
+    blessBuiltW = W;
+    blessPts = [];
+    var y = 2;
+    /* compact: the blessing sits tight at the top, the tree keeps its height */
+    y += sampleText("Merry Christmas!", W < 560 ? W * 0.105 : Math.min(46, W * 0.06),
+                    'Georgia, "Times New Roman", serif', "700", W < 560 ? 4 : 5, y, blessPts);
+    blessBoxH = y + 6;
+  }
+  function drawBlessing(now) {
+    if (reveal.blessing <= 0 || !blessPts.length) return;
+    /* printf prints it row by row, top row first, like the tree */
+    var edgeY = reveal.blessing * (blessBoxH + 14);
+    /* soft dark band so the letter-art words read over the tree tip */
+    var bandGrad = ctx.createLinearGradient(0, 0, 0, blessOffsetY + blessBoxH + 26);
+    bandGrad.addColorStop(0, "rgba(2,5,10,0.62)");
+    bandGrad.addColorStop(1, "rgba(2,5,10,0)");
+    ctx.fillStyle = bandGrad;
+    ctx.fillRect(0, 0, W, blessOffsetY + blessBoxH + 26);
+    ctx.font = "700 7.5px ui-monospace, Menlo, Consolas, monospace";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    var cx = W / 2;
+    for (var k = 0; k < blessPts.length; k++) {
+      var p = blessPts[k];
+      if (p.dy > edgeY) continue;
+      var fresh = Math.max(0, 1 - (edgeY - p.dy) / 16);   // bright print head
+      var tw = 0.5 + 0.5 * Math.sin(now * 0.001 * p.speed + p.phase);
+      var wave = 0.5 + 0.5 * Math.sin(p.dx * 0.018 - now * 0.0022);
+      var bright = p.shade * 0.72 + tw * 0.20 + wave * 0.16 + fresh * 0.45;
+      var idx = Math.max(0, Math.min(p.pal.length - 1, (bright * p.pal.length) | 0));
+      ctx.fillStyle = p.pal[idx];
+      ctx.fillText(p.ch, cx + p.dx,
+        blessOffsetY + p.dy + (reveal.blessing >= 1
+          ? Math.sin(now * 0.0016 + p.phase) * 0.8 : 0));
+    }
+  }
+  buildBlessing();
+
+  /* ---------- drawing ---------- */
+  // reusable colour buckets: set fillStyle once per bucket, not per letter
+  function makeBuckets(n) {
+    var arr = [];
+    for (var k = 0; k < n; k++) arr.push([]);
+    return arr;
+  }
+  var foliageBuckets = makeBuckets(16);
+  var garlandBuckets = makeBuckets(8);
+  var redBuckets = makeBuckets(10), blueBuckets = makeBuckets(10);
+  var snowBuckets = makeBuckets(8);
+  var trunkBuckets = makeBuckets(6);
+  var giftBuckets = {};   // key "pal-ribbon-shadeIdx" -> array, created lazily once
+  var lightDraw = [];     // {x,y,bright}
+  var sparkDraw = [];     // garland sparkle points {x,y,sp}
+  function clearBuckets(buckets) {
+    for (var k = 0; k < buckets.length; k++) buckets[k].length = 0;
+  }
+
+  function draw(now, dt) {
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    assembledLetters = 0; assembledLights = 0;
+
+    /* Before Run the output window is plain empty black — no sky, no snow,
+       no tree. The scene only exists once the program runs. */
+    var sceneLive = phase === "running" || phase === "expanding" || phase === "done";
+    // starry sky (tiny rects, not letters)
+    for (var s = 0; sceneLive && s < stars.length; s++) {
+      var st = stars[s];
+      var tw = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(now * 0.001 * st.speed + st.phase));
+      ctx.fillStyle = "rgba(230,240,255," + (0.55 * tw).toFixed(3) + ")";
+      ctx.fillRect(st.x * W, st.y * H, st.r, st.r);
+    }
+    // falling snow (circles, not letters)
+    ctx.fillStyle = "rgba(240,246,255,0.75)";
+    for (var f = 0; sceneLive && f < flakes.length; f++) {
+      var fl = flakes[f];
+      fl.y += fl.vy * dt;
+      if (fl.y > 1.02) { fl.y = -0.02; fl.x = Math.random(); }
+      var fx = (fl.x + Math.sin(now * 0.001 * fl.sway + fl.phase) * 0.008) * W;
+      ctx.beginPath();
+      ctx.arc(fx, fl.y * H, fl.r, 0, 6.2832);
+      ctx.fill();
+    }
+
+    /* Tree geometry — ONE fixed plump aspect for every phase. xStretch
+       depends only on the device width (never on the output height or
+       phase), and treeH is the smaller of a width fit and a height fit,
+       so when the editor collapses and the output grows taller the tree
+       can only scale up proportionally (or stay at its width-capped
+       size) — it can never be stretched tall and thin. On a phone the
+       widest silhouette (garland/lights at the skirt, ~0.924 treeH
+       across before stretch) spans ~95.5% of the screen width both
+       while generating and expanded; the extra full-screen height
+       becomes sky above and snow below, not a longer tree. */
+    var deviceW = window.innerWidth || W;
+    var xStretch = Math.max(0.96, Math.min(1.16, deviceW / 950));
+    var widthFitH = (W * 0.955) / (0.924 * xStretch);
+    /* On a phone the height fit leaves headroom while generating, so
+       collapsing the editor visibly scales the whole tree up (~6%) to
+       its width cap instead of merely recentring it; on desktop the
+       height fit uses the full stage. Either way the aspect is fixed. */
+    var heightDivisor = 1.38 - Math.max(0, Math.min(1, (deviceW - 560) / 640)) * 0.20;
+    var heightFitH = (H - 64) / heightDivisor;
+    var treeH = Math.max(200, Math.min(widthFitH, heightFitH));
+    var sceneH = treeH * 1.18;          // star space + tree + snow/gifts below
+    var sceneTop = 34 + Math.max(0, H - 64 - sceneH) * 0.42;
+    var top = sceneTop + treeH * 0.05;
+    var cx = W / 2;
+    var baseY = top + treeH;
+    var fontSize = Math.max(6.5, Math.min(13, treeH / 52));   // glyphs scale with the tree, density holds
+    var font = "700 " + fontSize.toFixed(1) + "px ui-monospace, Menlo, Consolas, monospace";
+    ctx.font = font;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    var p, a, cosA, sinA, x, y, idx;
+
+    /* snow ground */
+    ctx.font = "700 " + (fontSize * 0.85).toFixed(1) + "px ui-monospace, Menlo, Consolas, monospace";
+    clearBuckets(snowBuckets);
+    for (i = 0; i < snow.length; i++) {
+      p = snow[i];
+      if (p.groundAt > reveal.ground) continue;
+      assembledLetters++;
+      idx = Math.max(0, Math.min(7, (p.shade * 8) | 0));
+      snowBuckets[idx].push(p);
+    }
+    for (idx = 0; idx < 8; idx++) {
+      if (!snowBuckets[idx].length) continue;
+      ctx.fillStyle = SNOWC[idx];
+      var arr = snowBuckets[idx];
+      for (i = 0; i < arr.length; i++) {
+        p = arr[i];
+        ctx.fillText(p.ch, cx + p.dx * 0.88 * xStretch * treeH, baseY + p.dy * treeH);
+      }
+    }
+
+    /* trunk */
+    ctx.font = font;
+    clearBuckets(trunkBuckets);
+    for (i = 0; i < trunk.length; i++) {
+      p = trunk[i];
+      if (p.groundAt > reveal.ground) continue;
+      assembledLetters++;
+      trunkBuckets[Math.min(5, (p.shade * 6) | 0)].push(p);
+    }
+    for (idx = 0; idx < 6; idx++) {
+      if (!trunkBuckets[idx].length) continue;
+      ctx.fillStyle = BROWN[idx];
+      arr = trunkBuckets[idx];
+      for (i = 0; i < arr.length; i++) {
+        p = arr[i];
+        ctx.fillText(p.ch, cx + p.dx * xStretch * treeH, baseY + p.dy * treeH);
+      }
+    }
+
+    /* foliage: generated row by row from the bottom up (trunk first, like
+       the video); the row currently being printed fills left to right.
+       Front hemisphere only. */
+    clearBuckets(foliageBuckets);
+    var rowsGrown = Math.floor(reveal.rows);      // full rows grown from the bottom
+    var rowFill = reveal.rows - rowsGrown;
+    var printingRow = ROWS - 1 - rowsGrown;       // row being printed right now
+    for (i = 0; i < foliage.length; i++) {
+      p = foliage[i];
+      if (p.row < printingRow) continue;          // row not grown yet (above)
+      a = p.th + angle;
+      cosA = Math.cos(a);
+      sinA = Math.sin(a);
+      var depth = p.r * cosA;
+      var persp = 1 + depth * 0.35;
+      p._x = cx + p.r * sinA * xStretch * treeH * persp;
+      p._y = top + (p.t + p.yj) * treeH + depth * treeH * (0.02 + tilt);
+      if (p.row === printingRow && reveal.rows < ROWS) {
+        /* the row being printed fills left to right (fixed key: the
+           letters counter only ever climbs, even while the tree turns) */
+        if ((Math.sin(p.th) + 1) / 2 > rowFill) continue;
+      }
+      assembledLetters++;
+      if (cosA < -0.12) continue;                 // back of the cone: occluded
+      var tierLocal = (p.t * 7) % 1;               // layer shading: bright skirt, shadowed shelf above
+      var freshRow = p.row === printingRow && reveal.rows < ROWS ? 0.30 : 0;
+      var bright = 0.28 + cosA * 0.42 - sinA * 0.13 + (1 - p.t) * 0.08 + p.shade * 0.28
+                 + (tierLocal - 0.45) * 0.22 + freshRow;
+      idx = Math.max(0, Math.min(15, (bright * 16) | 0));
+      foliageBuckets[idx].push(p);
+    }
+    for (idx = 0; idx < 16; idx++) {
+      arr = foliageBuckets[idx];
+      if (!arr.length) continue;
+      ctx.fillStyle = GREEN[idx];
+      for (i = 0; i < arr.length; i++) ctx.fillText(arr[i].ch, arr[i]._x, arr[i]._y);
+    }
+
+    /* garland spiral ">>>>>": thick double-strand gold ribbon */
+    ctx.font = "900 " + (fontSize * 1.52).toFixed(1) + "px ui-monospace, Menlo, Consolas, monospace";
+    clearBuckets(garlandBuckets);
+    sparkDraw.length = 0;
+    for (i = 0; i < garland.length; i++) {
+      p = garland[i];
+      if (p.s > reveal.garland) continue;         // winds on segment by segment
+      assembledLetters++;
+      a = p.th + angle;
+      cosA = Math.cos(a);
+      if (cosA < -0.05) continue;
+      sinA = Math.sin(a);
+      depth = p.r * cosA;
+      p._x = cx + p.r * sinA * xStretch * treeH * (1 + depth * 0.35);
+      p._y = top + p.t * treeH + depth * treeH * (0.02 + tilt);
+      var gFresh = reveal.garland < 1 ? Math.max(0, 1 - (reveal.garland - p.s) / 0.08) * 0.4 : 0;
+      /* a few gold links catch the light: sharp little sparkles, each on
+         its own phase along the spiral */
+      var spark = p.shade > 0.80
+        ? Math.pow(0.5 + 0.5 * Math.sin(now * 0.006 + p.s * 47.0), 6) : 0;
+      /* upper strand catches the light, lower strand sits in deeper gold:
+         a glossy gradient across the ribbon's width */
+      bright = 0.50 + cosA * 0.42 + p.shade * 0.22 + gFresh + spark * 0.85
+             - (p.strand ? 0.16 : 0);
+      if (spark > 0.45) sparkDraw.push({ x: p._x, y: p._y, sp: spark });
+      garlandBuckets[Math.max(0, Math.min(7, (bright * 8) | 0))].push(p);
+    }
+    /* deep-gold drop shadow under every link, so the ribbon lifts off the
+       foliage and reads thick even at phone size */
+    ctx.fillStyle = "rgba(84,50,0,0.88)";
+    for (idx = 0; idx < 8; idx++) {
+      arr = garlandBuckets[idx];
+      for (i = 0; i < arr.length; i++) {
+        ctx.fillText(">", arr[i]._x, arr[i]._y + fontSize * 0.22);
+      }
+    }
+    for (idx = 0; idx < 8; idx++) {
+      arr = garlandBuckets[idx];
+      if (!arr.length) continue;
+      ctx.fillStyle = GARLANDC[idx];
+      for (i = 0; i < arr.length; i++) ctx.fillText(">", arr[i]._x, arr[i]._y);
+    }
+    if (lightsOn && sparkDraw.length) {   // sparkle halos, additive but capped
+      ctx.globalCompositeOperation = "lighter";
+      var sparkSize = fontSize * 3.6;
+      for (i = 0; i < sparkDraw.length; i++) {
+        ctx.globalAlpha = Math.min(0.65, (sparkDraw[i].sp - 0.45) * 1.2);
+        ctx.drawImage(glow, sparkDraw[i].x - sparkSize / 2, sparkDraw[i].y - sparkSize / 2, sparkSize, sparkSize);
+      }
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = "source-over";
+    }
+
+    /* ornaments */
+    ctx.font = font;
+    clearBuckets(redBuckets); clearBuckets(blueBuckets);
+    for (var b = 0; b < ornaments.length; b++) {
+      var o = ornaments[b];
+      var ballLocal = reveal.baubles - b;         // baubles hang one by one
+      if (ballLocal <= 0) continue;
+      var ballFrac = Math.min(1, ballLocal);
+      assembledLetters += Math.round(o.pts.length * ballFrac);
+      a = o.th + angle;
+      cosA = Math.cos(a);
+      if (cosA < -0.08) continue;
+      sinA = Math.sin(a);
+      depth = o.r * cosA;
+      var ocx = cx + o.r * sinA * xStretch * treeH * (1 + depth * 0.35);
+      var ocy = top + o.t * treeH + depth * treeH * (0.02 + tilt);
+      var edge = Math.max(0.45, Math.min(1, 0.55 + cosA * 0.65));  // shrink at silhouette
+      var ballX = Math.sqrt(xStretch);            // baubles stay near-round
+      var buckets = o.red ? redBuckets : blueBuckets;
+      var ptsShown = Math.floor(o.pts.length * ballFrac);
+      for (i = 0; i < ptsShown; i++) {
+        var bp = o.pts[i];
+        bp._x = ocx + bp.dx * ballX * treeH * edge;
+        bp._y = ocy + bp.dy * treeH * edge;
+        bright = bp.hl * (0.55 + cosA * 0.55) + (ballFrac < 1 ? 0.25 : 0);
+        buckets[Math.max(0, Math.min(9, (bright * 10) | 0))].push(bp);
+      }
+    }
+    for (idx = 0; idx < 10; idx++) {
+      arr = redBuckets[idx];
+      if (arr.length) {
+        ctx.fillStyle = RED[idx];
+        for (i = 0; i < arr.length; i++) ctx.fillText("x", arr[i]._x, arr[i]._y);
+      }
+      arr = blueBuckets[idx];
+      if (arr.length) {
+        ctx.fillStyle = BLUE[idx];
+        for (i = 0; i < arr.length; i++) ctx.fillText("x", arr[i]._x, arr[i]._y);
+      }
+    }
+
+    /* gift boxes */
+    ctx.font = "700 " + (fontSize * 1.18).toFixed(1) + "px ui-monospace, Menlo, Consolas, monospace";
+    for (var key in giftBuckets) giftBuckets[key].length = 0;
+    for (i = 0; i < gifts.length; i++) {
+      p = gifts[i];
+      if (p.giftAt > reveal.gifts) continue;
+      assembledLetters++;
+      var gk = p.pal + "-" + (p.ribbon ? 1 : 0) + "-" + Math.min(5, (p.shade * 6) | 0);
+      if (!giftBuckets[gk]) giftBuckets[gk] = [];
+      giftBuckets[gk].push(p);
+    }
+    for (key in giftBuckets) {
+      arr = giftBuckets[key];
+      if (!arr.length) continue;
+      var parts = key.split("-");
+      var pal = +parts[0], rib = parts[1] === "1", sh = +parts[2];
+      ctx.fillStyle = rib ? RIBBONS[pal][Math.min(4, sh)] : GIFT_PALETTES[pal][sh];
+      var giftX = xStretch < 1 ? xStretch : Math.sqrt(xStretch);
+      for (i = 0; i < arr.length; i++) {
+        p = arr[i];
+        ctx.fillText(p.ch, cx + p.dx * giftX * treeH, baseY + p.dy * treeH);
+      }
+    }
+
+    /* lights: 170 twinkling gold bulbs, switched on row by row */
+    lightDraw.length = 0;
+    for (i = 0; i < lights.length; i++) {
+      p = lights[i];
+      if (p.rank > reveal.lights) continue;       // row by row, top first
+      assembledLights++; assembledLetters++;
+      a = p.th + angle;
+      cosA = Math.cos(a);
+      if (cosA < -0.05) continue;
+      sinA = Math.sin(a);
+      depth = p.r * cosA;
+      x = cx + p.r * sinA * xStretch * treeH * (1 + depth * 0.35);
+      y = top + p.t * treeH + depth * treeH * (0.02 + tilt);
+      /* high-contrast twinkle: smoothstep + power curve makes the trough
+         truly dim and the peak flare white-gold; phase/speed per bulb */
+      var twinkle = 0.5 + 0.5 * Math.sin(now * 0.001 * p.speed + p.phase);
+      twinkle = twinkle * twinkle * (3 - 2 * twinkle);
+      var surge = reveal.lights < 1
+        ? Math.max(0, 1 - (reveal.lights - p.rank) / 0.12) * 1.2 : 0;
+      lightDraw.push({ x: x, y: y, b: lightsOn
+        ? (0.06 + 1.30 * Math.pow(twinkle, 1.5)) * (0.42 + cosA * 0.68) + surge : 0 });
+    }
+    if (lightsOn) {
+      /* two additive halo passes from the pre-rendered sprite: a wide soft
+         bloom that grows with brightness, then a hot core at the peak.
+         Alphas are capped so the letters and baubles stay readable. */
+      ctx.globalCompositeOperation = "lighter";
+      for (i = 0; i < lightDraw.length; i++) {
+        var L = lightDraw[i];
+        if (L.b < 0.35) continue;
+        var bloom = fontSize * 5.4 * (0.72 + 0.42 * Math.min(1, L.b));
+        ctx.globalAlpha = Math.min(0.40, (L.b - 0.35) * 0.62);
+        ctx.drawImage(glow, L.x - bloom / 2, L.y - bloom / 2, bloom, bloom);
+      }
+      var coreSize = fontSize * 2.7;
+      for (i = 0; i < lightDraw.length; i++) {
+        L = lightDraw[i];
+        if (L.b < 0.55) continue;
+        ctx.globalAlpha = Math.min(0.70, (L.b - 0.55) * 1.05);
+        ctx.drawImage(glow, L.x - coreSize / 2, L.y - coreSize / 2, coreSize, coreSize);
+      }
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = "source-over";
+    }
+    ctx.font = "700 " + (fontSize * 1.55).toFixed(1) + "px ui-monospace, Menlo, Consolas, monospace";
+    var lastGold = -1;
+    for (i = 0; i < lightDraw.length; i++) {
+      L = lightDraw[i];
+      idx = lightsOn ? Math.max(0, Math.min(11, (L.b / 1.45 * 12) | 0)) : 0;
+      if (idx !== lastGold) { ctx.fillStyle = LIGHTC[idx]; lastGold = idx; }
+      ctx.fillText("*", L.x, L.y);
+    }
+
+    drawBlessing(now);
+
+    /* bright yellow star on top, last to appear (decoration, not counted
+       in the 9,253 letters) */
+    if (reveal.star > 0) {
+      var starPattern = [
+        "    *    ",
+        "   ***   ",
+        "  *****  ",
+        " ******* ",
+        "   ***   ",
+        "  *   *  ",
+        " *     * "
+      ];
+      var cell = treeH * 0.0175;
+      var starCx = cx, starCy = top - treeH * 0.012;
+      var flash = reveal.star < 1 ? (1 - reveal.star) : 0;
+      var starTw = 0.78 + 0.22 * Math.sin(now * 0.004);
+      var glowSize2 = treeH * (0.24 + flash * 0.26);
+      ctx.globalCompositeOperation = "lighter";
+      ctx.globalAlpha = Math.min(0.85, (0.55 + flash * 0.45) * starTw) * reveal.star;
+      ctx.drawImage(glow, starCx - glowSize2 / 2, starCy - glowSize2 / 2, glowSize2, glowSize2);
+      var starCore = treeH * 0.11;
+      ctx.globalAlpha = Math.min(0.9, 0.75 * starTw + flash * 0.25) * reveal.star;
+      ctx.drawImage(glow, starCx - starCore / 2, starCy - starCore / 2, starCore, starCore);
+      ctx.globalCompositeOperation = "source-over";
+      ctx.globalAlpha = reveal.star;
+      ctx.font = "700 " + (cell * 1.5).toFixed(1) + "px ui-monospace, Menlo, Consolas, monospace";
+      for (var sy = 0; sy < starPattern.length; sy++) {
+        for (var sx = 0; sx < starPattern[sy].length; sx++) {
+          if (starPattern[sy][sx] !== "*") continue;
+          var distC = Math.abs(sx - 4) + Math.abs(sy - 3);
+          ctx.fillStyle = distC <= 1 ? "#fffbe8" : (distC <= 3 ? "#ffe95e" : "#ffd21f");
+          ctx.fillText("*", starCx + (sx - 4) * cell, starCy + (sy - 3) * cell);
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+
+
+    /* fireworks */
+    if (fireworks.length) {
+      ctx.lineWidth = 2;
+      ctx.lineCap = "round";
+      for (i = fireworks.length - 1; i >= 0; i--) {
+        var fw = fireworks[i];
+        fw.life += dt;
+        if (fw.life >= fw.ttl) { fireworks.splice(i, 1); continue; }
+        fw.px = fw.x; fw.py = fw.y;
+        fw.vy += 240 * dt;
+        fw.vx *= (1 - 0.9 * dt); fw.vy *= (1 - 0.55 * dt);
+        fw.x += fw.vx * dt; fw.y += fw.vy * dt;
+        ctx.globalAlpha = Math.max(0, 1 - fw.life / fw.ttl);
+        ctx.strokeStyle = fw.color;
+        ctx.beginPath();
+        ctx.moveTo(fw.px, fw.py);
+        ctx.lineTo(fw.x, fw.y);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  /* ---------- main loop ---------- */
+  var lastTime = performance.now();
+  var statusTimer = 0;
+  var stageVisible = true;      // IntersectionObserver gate for the opening dwell
+  var idleWait = 0, dwellTarget = 2.0;
+  var runClock = 0;
+  /* Every phase (cursor press, compile, generation, expanding) is driven by
+     accumulated requestAnimationFrame delta, capped at 50ms per frame and
+     paused while the page is hidden -- never by wall-clock timers. Preload,
+     backgrounding or a locked phone can only pause the show mid-step; it can
+     never jump to the finished tree. No tap or touch skips or hurries it. */
+  var phaseClock = 0, lastPhase = "idle";
+  var pressMode = "auto", pressStep = 0;
+  var pressFromX = 0, pressFromY = 0, pressToX = 0, pressToY = 0;
+  var compileStep = 0, termSpan = null, termCursorEl = null;
+  var TYPE_TEXT = "python christmas_tree.py";
+  function frame(now) {
+    var dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
+    lastTime = now;
+    var visDt = document.visibilityState === "visible" ? dt : 0;
+
+    if (phase !== lastPhase) {
+      lastPhase = phase; phaseClock = 0; pressStep = 0; compileStep = 0;
+    }
+    phaseClock += visDt;
+
+    /* The opening must not play before the user can see it: the idle dwell
+       only counts while the page is visible and on screen. */
+    if (phase === "idle" && stageVisible) {
+      idleWait += visDt;
+      if (idleWait >= dwellTarget) startPress();
+    } else if (phase === "pressing") {
+      stepPressing();
+    } else if (phase === "compiling") {
+      stepCompiling();
+    } else if (phase === "running") {
+      runClock += visDt;
+      applyTimeline(runClock);
+    } else if (phase === "expanding") {
+      if (phaseClock >= 0.98) finishExpanding();
+    }
+
+    /* The tree visibly turns while it generates row by row, and keeps
+       turning once complete; nothing moves before Run is pressed. */
+    var targetVel = phase === "running" ? 0.34
+      : (phase === "expanding" || phase === "done") ? AUTO_SPEED : 0;
+    if (!dragging && targetVel > 0) {
+      vel += (targetVel - vel) * Math.min(1, visDt * 2.2);
+      angle += vel * visDt;
+      tilt += (0 - tilt) * Math.min(1, visDt * 1.2);
+    }
+
+    /* blessing slides up as the output window takes the full screen */
+    var blessTargetY = (phase === "expanding" || phase === "done") ? 4 : 34;
+    blessOffsetY += (blessTargetY - blessOffsetY) * Math.min(1, dt * 3);
+
+    draw(now, dt);
+    if (now - statusTimer > 100) { statusTimer = now; updateStatus(); }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  if (window.IntersectionObserver) {
+    new IntersectionObserver(function (entries) {
+      stageVisible = entries[0].isIntersecting;
+    }, { threshold: 0.25 }).observe(stage);
+  }
+
+  /* ---------- editor: the Python program sits open, waiting for Run ---------- */
+  var editorEl = document.getElementById("editor");
+  var codeWrapEl = document.getElementById("codeWrap");
+  var codeLinesEl = document.getElementById("codeLines");
+  var termPanelEl = document.getElementById("termPanel");
+  var termLines = document.getElementById("termLines");
+  var runBtnEl = document.getElementById("runBtn");
+  var fakeCursorEl = document.getElementById("fakeCursor");
+  var runStarted = false;
+  var introTimers = [];
+  function later(fn, ms) { introTimers.push(setTimeout(fn, ms)); }
+  function clearIntroTimers() {
+    introTimers.forEach(clearTimeout);
+    introTimers = [];
+  }
+
+  /* christmas_tree.py — the code on screen is the recipe for this tree:
+     trunk first, then the letter loop grows the body bottom-up row by row,
+     garland, baubles, lights, gifts, star, and the printed blessing. */
+  var BLESS_LINE = 23;
+  var CODE = [
+    [["import ", "kw"], ["pygame", "type"]],
+    [["import ", "kw"], ["numpy", "type"], [" as ", "kw"], ["np", "type"]],
+    [],
+    [["# Merry Christmas!", "com"]],
+    [["LETTERS = ", ""], ["9253", "num"]],
+    [["LIGHTS = ", ""], ["170", "num"]],
+    [["GREEN = ", ""], ["\"&%+xo\"", "str"], ["  # tree letters", "com"]],
+    [["GOLD = (", ""], ["255", "num"], [", ", ""], ["217", "num"], [", ", ""], ["104", "num"], [")", ""]],
+    [],
+    [["def ", "kw"], ["main", "fn"], ["():", ""]],
+    [["    ", ""], ["draw_trunk", "fn"], ["()      ", ""], ["# trunk first", "com"]],
+    [["    ", ""], ["for ", "kw"], ["i ", ""], ["in ", "kw"], ["range", "fn"], ["(LETTERS):", ""]],
+    [["        t = ", ""], ["height", "fn"], ["(i)   ", ""], ["# 1 bottom, 0 top", "com"]],
+    [["        r = ", ""], ["radius_at", "fn"], ["(t)  ", ""], ["# wide -> narrow", "com"]],
+    [["        a = ", ""], ["angle", "fn"], ["(i) + rotation", ""]],
+    [["        x = np.", ""], ["cos", "fn"], ["(a) * r", ""]],
+    [["        z = np.", ""], ["sin", "fn"], ["(a) * r   ", ""], ["# depth", "com"]],
+    [["        ", ""], ["draw_letter", "fn"], ["(x, t, z)", ""]],
+    [["    ", ""], ["add_garland", "fn"], ["(", ""], ["\">>>>>\"", "str"], [")  ", ""], ["# gold spiral", "com"]],
+    [["    ", ""], ["add_baubles", "fn"], ["(RED, BLUE)", ""]],
+    [["    ", ""], ["add_lights", "fn"], ["(LIGHTS)    ", ""], ["# twinkle!", "com"]],
+    [["    ", ""], ["add_gifts", "fn"], ["()           ", ""], ["# under the tree", "com"]],
+    [["    ", ""], ["add_star", "fn"], ["()            ", ""], ["# bright yellow", "com"]],
+    [["    ", ""], ["print", "fn"], ["(", ""], ["\"Merry Christmas!\"", "str"], [")", ""]],
+    [],
+    [["main", "fn"], ["()", ""]]
+  ];
+
+  var codeLineEls = [];
+  function buildCodeLines() {
+    codeLinesEl.innerHTML = "";
+    codeLineEls = CODE.map(function (tokens, li) {
+      var row = document.createElement("div");
+      row.className = "cl on" + (li === BLESS_LINE ? " bless" : "");
+      var ln = document.createElement("span");
+      ln.className = "ln";
+      ln.textContent = String(li + 1);
+      var lc = document.createElement("span");
+      lc.className = "lc";
+      tokens.forEach(function (tk) {
+        var sp = document.createElement("span");
+        if (tk[1]) sp.className = "tk-" + tk[1];
+        sp.textContent = tk[0];
+        lc.appendChild(sp);
+      });
+      row.appendChild(ln);
+      row.appendChild(lc);
+      codeLinesEl.appendChild(row);
+      return row;
+    });
+  }
+
+  /* The full program is already there, quietly waiting — no typing,
+     no tree in the output window yet. */
+  function showStaticCode() {
+    buildCodeLines();
+    execLineIdx = -1;
+    codeWrapEl.scrollTop = 0;
+  }
+
+  /* debugger-style execution highlight, one line at a time */
+  var execLineIdx = -1;
+  function setExecLine(idx) {
+    if (idx === execLineIdx) return;
+    if (execLineIdx >= 0 && codeLineEls[execLineIdx]) {
+      codeLineEls[execLineIdx].classList.remove("exec");
+    }
+    execLineIdx = idx;
+    if (idx < 0 || !codeLineEls[idx]) return;
+    var row = codeLineEls[idx];
+    row.classList.add("exec");
+    /* keep the executing line in view: on a phone only ~11 lines fit, so
+       scroll the panel to follow the highlight down the program */
+    var wrapRect = codeWrapEl.getBoundingClientRect();
+    var rowRect = row.getBoundingClientRect();
+    var rowTop = rowRect.top - wrapRect.top + codeWrapEl.scrollTop;
+    var viewTop = codeWrapEl.scrollTop;
+    var viewBottom = viewTop + codeWrapEl.clientHeight;
+    if (rowTop < viewTop + 6 || rowTop + rowRect.height > viewBottom - 6) {
+      codeWrapEl.scrollTop = Math.max(0, rowTop - codeWrapEl.clientHeight * 0.38);
+    }
+  }
+
+  function pressButtonVisual() {
+    runBtnEl.classList.add("pressed");
+    var ripple = document.createElement("span");
+    ripple.className = "ripple";
+    runBtnEl.appendChild(ripple);
+    later(function () { ripple.remove(); }, 700);
+    later(function () { runBtnEl.classList.remove("pressed"); }, 320);
+  }
+
+  /* A visible mouse cursor glides from the code to the Run button,
+     pauses, and presses it — button sinks, ripple spreads. */
+  function startPress() {
+    if (phase !== "idle" || runStarted) return;
+    phase = "pressing";
+    pressMode = "auto";
+    var sr = stage.getBoundingClientRect();
+    var er = editorEl.getBoundingClientRect();
+    var br = runBtnEl.getBoundingClientRect();
+    pressFromX = er.left - sr.left + er.width * 0.30;
+    pressFromY = er.top - sr.top + er.height * 0.58;
+    pressToX = br.left - sr.left + br.width * 0.42;
+    pressToY = br.top - sr.top + br.height * 0.52;
+    fakeCursorEl.style.transition = "transform .12s ease, opacity .4s ease";
+    fakeCursorEl.style.left = pressFromX + "px";
+    fakeCursorEl.style.top = pressFromY + "px";
+    fakeCursorEl.classList.remove("clicking");
+    fakeCursorEl.classList.add("show");
+  }
+
+  /* Driven by phaseClock (accumulated rAF delta): glide 0.85s, hover,
+     press at 1.12s, release and start compiling at 1.36s. */
+  function stepPressing() {
+    if (pressMode === "manual") {
+      if (phaseClock >= 0.24) beginCompile();
+      return;
+    }
+    if (pressStep === 0) {
+      var p = Math.min(1, phaseClock / 0.85);
+      var e = 1 - Math.pow(1 - p, 3);           // ease-out glide
+      fakeCursorEl.style.left = (pressFromX + (pressToX - pressFromX) * e) + "px";
+      fakeCursorEl.style.top = (pressFromY + (pressToY - pressFromY) * e) + "px";
+      if (phaseClock >= 1.12) {                  // hover pause, then press
+        pressStep = 1;
+        fakeCursorEl.classList.add("clicking");
+        pressButtonVisual();
+      }
+    } else if (pressStep === 1 && phaseClock >= 1.36) {
+      pressStep = 2;
+      fakeCursorEl.classList.remove("clicking");
+      fakeCursorEl.style.transition =
+        "left .5s ease, top .5s ease, transform .12s ease, opacity .4s ease";
+      fakeCursorEl.style.left = (pressToX + 26) + "px";
+      fakeCursorEl.style.top = (pressToY + 34) + "px";
+      fakeCursorEl.classList.remove("show");
+      beginCompile();
+    }
+  }
+
+  function manualRun() {
+    if (phase !== "idle" || runStarted) return;
+    phase = "pressing";
+    pressMode = "manual";
+    fakeCursorEl.classList.remove("show", "clicking");
+    pressButtonVisual();
+  }
+  runBtnEl.addEventListener("click", manualRun);
+  document.addEventListener("keydown", function (e) {
+    if (phase !== "idle" || runStarted) return;
+    if (e.key === "F11") { e.preventDefault(); manualRun(); }
+    else if (e.key === "Enter") {
+      var btn = e.target && e.target.closest ? e.target.closest("button") : null;
+      if (btn && btn !== runBtnEl) return;   // let other buttons keep their Enter
+      e.preventDefault();
+      manualRun();
+    }
+  });
+
+  function beginCompile() {
+    if (runStarted) return;
+    runStarted = true;
+    phase = "compiling";
+    runBtnEl.disabled = true;
+    termPanelEl.classList.add("open");
+  }
+
+  /* Driven by phaseClock: the command types itself, the pygame window
+     opens, then generation starts at 1.38s. Pauses while hidden. */
+  function stepCompiling() {
+    if (compileStep === 0 && phaseClock >= 0.28) {
+      compileStep = 1;
+      var div = document.createElement("div");
+      div.innerHTML = '<span class="prompt">$</span> ';
+      termSpan = document.createElement("span");
+      termSpan.className = "cmd";
+      div.appendChild(termSpan);
+      termCursorEl = document.createElement("span");
+      termCursorEl.className = "cursor";
+      div.appendChild(termCursorEl);
+      termLines.appendChild(div);
+    }
+    if (compileStep === 1) {
+      var n = Math.min(TYPE_TEXT.length, Math.floor((phaseClock - 0.28) / 0.013));
+      termSpan.textContent = TYPE_TEXT.slice(0, n);
+      if (n >= TYPE_TEXT.length) { termCursorEl.remove(); compileStep = 2; }
+    } else if (compileStep === 2 && phaseClock >= 0.74) {
+      compileStep = 3;
+      outLine('pygame window opened: <span class="ok">christmas_tree</span>');
+    } else if (compileStep === 3 && phaseClock >= 0.95) {
+      compileStep = 4;
+      outLine("generating " + LETTERS.toLocaleString("en-US") +
+              " letters \u00b7 " + LIGHTS + " lights ...");
+    } else if (compileStep === 4 && phaseClock >= 1.38) {
+      compileStep = 5;
+      startRunning();
+    }
+  }
+  function outLine(html) {
+    var div = document.createElement("div");
+    div.className = "out";
+    div.innerHTML = html;
+    termLines.appendChild(div);
+    return div;
+  }
+
+  function startRunning() {
+    if (phase !== "compiling") return;
+    termPanelEl.classList.remove("open");
+    phase = "running";
+    runClock = 0;
+    /* editor shrinks to a narrow strip, tree output takes the screen */
+    stage.classList.add("running");
+  }
+
+  /* Execution timeline: each segment highlights its code line while the
+     matching part of the tree generates. The letter loop cycles through
+     its body lines as the tree grows bottom-up, row by row. */
+  var PRE_LINES = [0, 1, 3, 4, 5, 6, 7, 9];
+  var LOOP_LINES = [11, 12, 13, 14, 15, 16, 17];
+  var SEGMENTS = [
+    { dur: 0.70, apply: function (p) {
+        setExecLine(PRE_LINES[Math.min(7, (p * 8) | 0)]); } },
+    { dur: 0.40, apply: function (p) {
+        setExecLine(10); reveal.ground = p; } },
+    { dur: 5.40, apply: function (p) {
+        setExecLine(LOOP_LINES[Math.min(20, (p * 21) | 0) % 7]);
+        reveal.ground = 1; reveal.rows = p * ROWS; } },
+    { dur: 0.70, apply: function (p) {
+        setExecLine(18); reveal.rows = ROWS; reveal.garland = p; } },
+    { dur: 0.75, apply: function (p) {
+        setExecLine(19); reveal.garland = 1;
+        reveal.baubles = p * ornaments.length; } },
+    { dur: 0.75, apply: function (p) {
+        setExecLine(20); reveal.baubles = ornaments.length; reveal.lights = p; } },
+    { dur: 0.60, apply: function (p) {
+        setExecLine(21); reveal.lights = 1; reveal.gifts = p; } },
+    { dur: 0.60, apply: function (p) {
+        setExecLine(22); reveal.gifts = 1; reveal.star = p; } },
+    { dur: 1.15, apply: function (p) {
+        setExecLine(23); reveal.star = 1; reveal.blessing = p; } },
+    { dur: 0.25, apply: function () {
+        setExecLine(25); reveal.blessing = 1; } }
+  ];
+  function applyTimeline(clock) {
+    var acc = 0;
+    for (var s = 0; s < SEGMENTS.length; s++) {
+      if (clock < acc + SEGMENTS[s].dur) {
+        SEGMENTS[s].apply((clock - acc) / SEGMENTS[s].dur);
+        return;
+      }
+      acc += SEGMENTS[s].dur;
+    }
+    finishRunning();
+  }
+
+  function finishRunning() {
+    if (phase !== "running") return;
+    reveal.rows = ROWS; reveal.ground = 1; reveal.garland = 1;
+    reveal.baubles = ornaments.length; reveal.lights = 1;
+    reveal.gifts = 1; reveal.star = 1; reveal.blessing = 1;
+    setExecLine(-1);
+    phase = "expanding";
+    stage.classList.remove("running");
+    editorEl.classList.add("gone");       // code slides away, tree takes the screen
+    stage.classList.add("expanded");
+    blessingEl.classList.add("show");
+    hintEl.classList.add("show");
+  }
+
+  function finishExpanding() {
+    if (phase !== "expanding") return;
+    phase = "done";
+    if (!celebrated) { celebrated = true; celebrate(); }
+    updateStatus();
+    later(function () { hintEl.classList.remove("show"); }, 4500);
+  }
+
+  /* Back to the program screen: output empty, no tree, Run presses again. */
+  function runIntro(dwell) {
+    clearIntroTimers();
+    phase = "idle";
+    runStarted = false;
+    idleWait = 0;
+    dwellTarget = dwell || 1.6;
+    runClock = 0;
+    phaseClock = 0; lastPhase = "idle"; pressStep = 0; compileStep = 0;
+    resetReveal();
+    celebrated = false;
+    angle = 0; vel = 0; tilt = 0;
+    blessOffsetY = 34;
+    blessingEl.classList.remove("show");
+    hintEl.classList.remove("show");
+    termLines.innerHTML = "";
+    termPanelEl.classList.remove("open");
+    runBtnEl.classList.remove("pressed");
+    runBtnEl.disabled = false;
+    fakeCursorEl.classList.remove("show", "clicking");
+    editorEl.classList.remove("gone");
+    stage.classList.remove("expanded");
+    stage.classList.remove("running");
+    showStaticCode();
+    updateStatus();
+  }
+  runIntro(2.0);   // let the code be seen first, then the cursor presses Run
+
+  /* ---------- interaction: drag to spin, double-tap fireworks ---------- */
+  var dragging = false;
+  var dragMoved = 0, lastPX = 0, lastPY = 0, lastPT = 0, dragVel = 0;
+  var downTime = 0, lastTapTime = 0, lastTapX = 0, lastTapY = 0;
+
+  stage.addEventListener("pointerdown", function (e) {
+    if (phase === "running") return;  // taps never skip or hurry the generation
+    if (phase !== "done" && phase !== "expanding") return;
+    if (editorEl.contains(e.target)) return;
+    dragging = true;
+    dragMoved = 0; dragVel = 0;
+    lastPX = e.clientX; lastPY = e.clientY; lastPT = performance.now();
+    downTime = lastPT;
+    outputEl.classList.add("dragging");
+    try { stage.setPointerCapture(e.pointerId); } catch (err) {}
+  });
+  stage.addEventListener("pointermove", function (e) {
+    if (!dragging) return;
+    var now = performance.now();
+    var dx = e.clientX - lastPX, dy = e.clientY - lastPY;
+    var dt = Math.max(1, now - lastPT) / 1000;
+    dragMoved += Math.abs(dx) + Math.abs(dy);
+    var dAngle = dx * 0.008;
+    angle += dAngle;
+    dragVel = dragVel * 0.7 + (dAngle / dt) * 0.3;
+    tilt = Math.max(-0.05, Math.min(0.10, tilt + dy * 0.0006));
+    lastPX = e.clientX; lastPY = e.clientY; lastPT = now;
+  });
+  function endDrag(e) {
+    if (!dragging) return;
+    dragging = false;
+    outputEl.classList.remove("dragging");
+    vel = Math.max(-4.5, Math.min(4.5, dragVel));
+    // double-tap / double-click -> firework at that spot
+    var now = performance.now();
+    if (dragMoved < 8 && now - downTime < 350) {
+      if (now - lastTapTime < 380 &&
+          Math.abs(e.clientX - lastTapX) < 60 && Math.abs(e.clientY - lastTapY) < 60) {
+        var rect = outputEl.getBoundingClientRect();
+        launchFirework(e.clientX - rect.left, e.clientY - rect.top);
+        lastTapTime = 0;
+      } else {
+        lastTapTime = now; lastTapX = e.clientX; lastTapY = e.clientY;
+      }
+    }
+  }
+  stage.addEventListener("pointerup", endDrag);
+  stage.addEventListener("pointercancel", endDrag);
+
+  /* ---------- buttons ---------- */
+  var btnLights = document.getElementById("btnLights");
+  btnLights.addEventListener("click", function () {
+    lightsOn = !lightsOn;
+    btnLights.setAttribute("aria-pressed", String(lightsOn));
+  });
+  document.getElementById("btnFire").addEventListener("click", function () {
+    launchFirework(W * (0.25 + Math.random() * 0.5), H * (0.18 + Math.random() * 0.22));
+    setTimeout(function () {
+      launchFirework(W * (0.2 + Math.random() * 0.6), H * (0.16 + Math.random() * 0.24));
+    }, 260);
+    setTimeout(function () {
+      launchFirework(W * (0.25 + Math.random() * 0.5), H * (0.2 + Math.random() * 0.2));
+    }, 540);
+  });
+  document.getElementById("btnRestart").addEventListener("click", function () {
+    runIntro(1.6);
+  });
+
+  /* ---------- Jingle Bells as a music box, synthesized with WebAudio ----------
+     No audio files. Each note is a sine fundamental plus quieter, faster-
+     decaying harmonics (2x / 3x / a faint inharmonic 4.16x, like a music-box
+     tine): a soft "ding" attack, then a natural exponential decay, so notes
+     ring and fade instead of buzzing. A generated-impulse convolver adds a
+     little room, a gentle lowpass takes the edge off, and a compressor
+     keeps peaks tame. Tempo 104 BPM (the old 176 BPM was the main culprit),
+     melody one octave up where a music box lives, with a soft bass note and
+     arpeggiated chord tones under each bar. Music autoplays on open with a
+     gentle fade-in; if the browser blocks it, the first touch anywhere on
+     the page starts it. The button is on by default — press it to turn the
+     music off, press again to bring it back. */
+  var NOTES = {
+    F2: 87.31, G2: 98.00, C3: 130.81,
+    A3: 220.00, B3: 246.94, C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23, G4: 392.00,
+    C5: 523.25, D5: 587.33, E5: 659.25, F5: 698.46, G5: 783.99
+  };
+  /* chorus, 16 bars of 4 beats = 64 beats, checked note by note */
+  var MELODY = [
+    ["E5",1],["E5",1],["E5",2], ["E5",1],["E5",1],["E5",2],
+    ["E5",1],["G5",1],["C5",1.5],["D5",0.5], ["E5",4],
+    ["F5",1],["F5",1],["F5",1.5],["F5",0.5], ["F5",1],["E5",1],["E5",1],["E5",0.5],["E5",0.5],
+    ["E5",1],["D5",1],["D5",1],["E5",1], ["D5",2],["G5",2],
+    ["E5",1],["E5",1],["E5",2], ["E5",1],["E5",1],["E5",2],
+    ["E5",1],["G5",1],["C5",1.5],["D5",0.5], ["E5",4],
+    ["F5",1],["F5",1],["F5",1.5],["F5",0.5], ["F5",1],["E5",1],["E5",1],["E5",0.5],["E5",0.5],
+    ["G5",1],["G5",1],["F5",1],["D5",1], ["C5",4]
+  ];
+  /* one chord per bar: C major, F on "oh what fun", G7 colour into the
+     half cadence, home to C at the end */
+  var BAR_CHORDS = ["C","C","C","C", "F","C","G","G",
+                    "C","C","C","C", "F","C","G","C"];
+  var CHORDS = {
+    C: { bass: "C3", arp: ["E4", "G4", "C5"] },
+    F: { bass: "F2", arp: ["A3", "C4", "F4"] },
+    G: { bass: "G2", arp: ["B3", "D4", "G4"] }
+  };
+  var BPM = 104;
+  /* musicOn is the wanted state (on by default); musicStarted means the
+     loop is actually scheduled and sounding. They differ only while the
+     browser's autoplay policy is still holding the context suspended. */
+  var audioCtx = null, musicBus = null, musicTimer = null, liveOsc = [];
+  var musicOn = true, musicStarted = false;
+  var btnMusic = document.getElementById("btnMusic");
+
+  function buildAudioGraph() {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return false;
+    audioCtx = new AC();
+
+    var comp = audioCtx.createDynamicsCompressor();
+    comp.threshold.value = -20;
+    comp.knee.value = 18;
+    comp.ratio.value = 4;
+    comp.attack.value = 0.004;
+    comp.release.value = 0.24;
+    comp.connect(audioCtx.destination);
+
+    var master = audioCtx.createGain();
+    master.gain.value = 0.8;
+    var soften = audioCtx.createBiquadFilter();
+    soften.type = "lowpass";
+    soften.frequency.value = 6800;      // shave off any harsh top end
+    soften.Q.value = 0.4;
+    soften.connect(master);
+    master.connect(comp);
+
+    musicBus = audioCtx.createGain();
+    musicBus.gain.value = 0;            // silent until startMusic fades it in
+    musicBus.connect(soften);           // dry path
+
+    /* small-room reverb: stereo noise impulse, ~1.9s, fast-decaying */
+    var rate = audioCtx.sampleRate, len = Math.floor(rate * 1.9);
+    var impulse = audioCtx.createBuffer(2, len, rate);
+    for (var ch = 0; ch < 2; ch++) {
+      var data = impulse.getChannelData(ch);
+      for (var k = 0; k < len; k++) {
+        var frac = k / len;
+        data[k] = (Math.random() * 2 - 1) * Math.pow(1 - frac, 2.8);
+      }
+    }
+    var verb = audioCtx.createConvolver();
+    verb.buffer = impulse;
+    var wet = audioCtx.createGain();
+    wet.gain.value = 0.20;
+    musicBus.connect(verb);
+    verb.connect(wet);
+    wet.connect(soften);
+    return true;
+  }
+
+  /* partials: [frequency ratio, level, tail fraction] — upper partials die
+     quickly, leaving the pure sine fundamental ringing, music-box style */
+  var BOX_PARTIALS  = [[1, 1, 1], [2, 0.30, 0.36], [3, 0.10, 0.18], [4.16, 0.035, 0.09]];
+  var BASS_PARTIALS = [[1, 1, 1], [2, 0.45, 0.5], [3, 0.12, 0.22]];
+  function playTone(freq, when, peak, tail, partials) {
+    for (var k = 0; k < partials.length; k++) {
+      var part = partials[k];
+      var osc = audioCtx.createOscillator();
+      osc.type = "sine";
+      osc.frequency.value = freq * part[0];
+      var gain = audioCtx.createGain();
+      var level = Math.max(0.0002, peak * part[1]);
+      var end = when + Math.max(0.12, tail * part[2]);
+      gain.gain.setValueAtTime(0.0001, when);
+      gain.gain.linearRampToValueAtTime(level, when + 0.005);   // soft ding
+      gain.gain.exponentialRampToValueAtTime(0.0001, end);      // natural decay
+      osc.connect(gain);
+      gain.connect(musicBus);
+      osc.start(when);
+      osc.stop(end + 0.05);
+      osc.onended = (function (o, g) {
+        return function () { try { o.disconnect(); g.disconnect(); } catch (e) {} };
+      })(osc, gain);
+      liveOsc.push(osc);
+    }
+  }
+
+  function scheduleLoop() {
+    var beat = 60 / BPM;
+    var startAt = audioCtx.currentTime + 0.08;
+    liveOsc = [];   // previous loop has finished ringing by now
+
+    /* accompaniment: soft bass on beat 1, chord tones arpeggiated on
+       beats 2-3-4 (direction alternates per bar so it breathes) */
+    BAR_CHORDS.forEach(function (name, bar) {
+      var chord = CHORDS[name];
+      var barAt = startAt + bar * 4 * beat;
+      playTone(NOTES[chord.bass], barAt, 0.085, 2.4, BASS_PARTIALS);
+      for (var b = 0; b < 3; b++) {
+        var idx = bar % 2 === 0 ? b : 2 - b;
+        playTone(NOTES[chord.arp[idx]], barAt + (b + 1) * beat,
+                 0.030, 1.5, BOX_PARTIALS);
+      }
+    });
+
+    /* melody: gentle accents on downbeats, short notes a touch softer,
+       long notes ring out — phrases separate by decay, not by glue */
+    var beatPos = 0;
+    MELODY.forEach(function (n) {
+      var dur = n[1] * beat;
+      var peak = 0.145;
+      if (beatPos % 4 !== 0) peak *= 0.88;
+      if (n[1] <= 0.5) peak *= 0.82;
+      if (n[1] >= 2) peak *= 0.92;
+      var tail = Math.max(0.95, Math.min(2.6, dur * 1.7));
+      playTone(NOTES[n[0]], startAt + beatPos * beat, peak, tail, BOX_PARTIALS);
+      beatPos += n[1];
+    });
+
+    /* a real breath before the tune comes round again */
+    var totalMs = beatPos * beat * 1000;
+    musicTimer = setTimeout(function () { if (musicOn) scheduleLoop(); }, totalMs + 1500);
+  }
+
+  function fadeBusTo(value, seconds) {
+    var now = audioCtx.currentTime;
+    musicBus.gain.cancelScheduledValues(now);
+    musicBus.gain.setValueAtTime(musicBus.gain.value, now);
+    musicBus.gain.linearRampToValueAtTime(value, now + seconds);
+  }
+
+  function startMusic(fadeSeconds) {
+    musicOn = true;
+    btnMusic.setAttribute("aria-pressed", "true");
+    if (!audioCtx && !buildAudioGraph()) {
+      musicOn = false;
+      btnMusic.setAttribute("aria-pressed", "false");
+      return;
+    }
+    if (musicStarted) {                 // already sounding; just make sure
+      if (audioCtx.state !== "running") audioCtx.resume();
+      return;
+    }
+    /* Ask the context to run. On open this succeeds where autoplay is
+       allowed; where it is blocked the context stays suspended, nothing is
+       scheduled yet, and unlockMusic retries on the first touch. Calling
+       resume() again from that touch is what iOS counts as the gesture, so
+       this stays re-enterable until the loop actually starts. */
+    var resumePromise = null;
+    try { resumePromise = audioCtx.resume(); } catch (e) {}
+    function begin() {
+      if (!musicOn || musicStarted) return;   // turned off while waiting
+      if (audioCtx.state !== "running") return; // still blocked; wait for a touch
+      musicStarted = true;
+      fadeBusTo(1, fadeSeconds);        // gentle fade-in, never a sudden blast
+      scheduleLoop();
+    }
+    if (resumePromise && resumePromise.then) {
+      resumePromise.then(begin, begin);
+    } else {
+      begin();
+    }
+  }
+
+  function stopMusic() {
+    musicOn = false;
+    musicStarted = false;
+    if (musicTimer) { clearTimeout(musicTimer); musicTimer = null; }
+    btnMusic.setAttribute("aria-pressed", "false");
+    if (!audioCtx || !musicBus) return;
+    /* fade the bus out (reverb tail lingers a moment), then stop the
+       scheduled oscillators so nothing can restart underneath */
+    var toStop = liveOsc;
+    liveOsc = [];
+    fadeBusTo(0.0001, 0.35);
+    setTimeout(function () {
+      toStop.forEach(function (o) { try { o.stop(); } catch (e) {} });
+    }, 420);
+  }
+
+  btnMusic.addEventListener("click", function () {
+    if (musicOn) { stopMusic(); return; }
+    startMusic(0.4);
+  });
+
+  /* Autoplay policy fallback: if the context was held suspended on open,
+     the first touch/click/key anywhere starts the music — no need to hunt
+     for the music button. A touch on the music button itself is left to
+     its click handler, so pressing it first still turns the music off.
+     Once the user has turned music off, touches never restart it. */
+  function unlockMusic(e) {
+    if (!musicOn) return;
+    if (musicStarted && audioCtx && audioCtx.state === "running") return;
+    if (e && e.target && btnMusic.contains(e.target)) return;
+    startMusic(1.0);
+  }
+  window.addEventListener("pointerdown", unlockMusic, true);
+  window.addEventListener("touchend", unlockMusic, true);
+  window.addEventListener("click", unlockMusic, true);
+  window.addEventListener("keydown", unlockMusic, true);
+
+  /* Music on from the moment the page opens, fading in over about a
+     second so it accompanies the tree generating. */
+  startMusic(1.0);
+})();
+</script>
+</body>
+</html>
